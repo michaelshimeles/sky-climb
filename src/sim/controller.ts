@@ -30,6 +30,9 @@ export interface PlayerState {
   /** Horizontal speed the current jump may keep. */
   airSpeed: number;
   stuck: number;
+  /** Seconds spent pressing against scenery with no footing and no way to move. */
+  pinned: number;
+  pinAt: V3;
   stride: number;
   /** Ledge data, in mover space when `mover` >= 0. */
   from: V3; edge: V3; to: V3;
@@ -45,11 +48,11 @@ export function newPlayer(p: V3, yaw = 0): PlayerState {
   return {
     x: p[0], y: p[1], z: p[2], vx: 0, vy: 0, vz: 0, yaw, mode: 'air', modeTime: 0, crouch: false, mover: -1, surface: 'dirt',
     coyote: 0, buffer: 0, jumpHeld: false, crouchHeld: false, crouchTap: 9, rollArmed: 0, grabCooldown: 0, airTime: 0, jumped: false, peakY: p[1],
-    airSpeed: MOVE.run, stuck: 0, stride: 0, from: [0, 0, 0], edge: [0, 0, 0], to: [0, 0, 0], climbDur: 1, climbHigh: false,
+    airSpeed: MOVE.run, stuck: 0, pinned: 0, pinAt: [...p], stride: 0, from: [0, 0, 0], edge: [0, 0, 0], to: [0, 0, 0], climbDur: 1, climbHigh: false,
     dirX: 0, dirZ: -1, ghostMover: -1, ghostTime: 0,
   };
 }
-export const cloneState = (s: PlayerState): PlayerState => ({ ...s, from: [...s.from], edge: [...s.edge], to: [...s.to] });
+export const cloneState = (s: PlayerState): PlayerState => ({ ...s, from: [...s.from], edge: [...s.edge], to: [...s.to], pinAt: [...s.pinAt] });
 
 const ROT = { x: 0, y: 0, z: 0, w: 1 };
 const SKIN = 0.02;
@@ -237,6 +240,31 @@ export class Controller {
     }
   }
 
+  /** True when even a slightly slimmer body cannot move 45 cm in any direction. */
+  private enclosed(s: PlayerState): boolean {
+    const h = s.crouch ? MOVE.crouchHeight : MOVE.height, shape = s.crouch ? this.probeLow : this.probe;
+    for (let k = 0; k < 8; k++) for (const lift of [0.06, MOVE.step]) {
+      const a = (k / 8) * Math.PI * 2;
+      if (!this.phys.world.castShape({ x: s.x, y: s.y + h / 2 + lift, z: s.z }, ROT, { x: Math.cos(a), y: 0, z: Math.sin(a) }, shape, 0, 0.45, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter)) return false;
+    }
+    return true;
+  }
+
+  /** Last resort for pockets the level builders missed: someone who keeps trying to move and cannot, in any direction, is put beside the pocket. */
+  private watchPinned(s: PlayerState, trying: boolean) {
+    if (Math.hypot(s.x - s.pinAt[0], s.y - s.pinAt[1], s.z - s.pinAt[2]) > 0.35) { s.pinAt = [s.x, s.y, s.z]; s.pinned = 0; return; }
+    if (trying && (s.mode === 'ground' || s.mode === 'air')) s.pinned += TICK;
+    if (s.pinned > 1.5) { s.pinned = 0.9; if (this.enclosed(s)) this.squeezeOut(s); }
+  }
+
+  private squeezeOut(s: PlayerState): boolean {
+    for (const d of [0.5, 0.8, 1.1, 1.5]) for (const dy of [0, 0.3, 0.7, -0.4]) for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2, x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d;
+      if (this.free(x, s.y + dy, z, false)) { s.x = x; s.y += dy; s.z = z; s.vx = s.vy = s.vz = 0; return true; }
+    }
+    return false;
+  }
+
   /** Rapier only collides with a floor while a small gap remains under the feet. Something pressing from above can use it up; put it back. */
   private keepGap(s: PlayerState, gap: number) { if (gap < SKIN + 0.002) s.y += SKIN + 0.004 - gap; }
 
@@ -342,6 +370,8 @@ export class Controller {
     if (s.mode === 'ground' || s.mode === 'roll' || s.mode === 'stun') this.onGround(s, wx, wz, wish, inp);
     else this.inAir(s, wx, wz, wish);
 
+    this.watchPinned(s, wish > 0.05 || inp.jump);
+
     const target = s.mode === 'roll' ? Math.atan2(-s.dirX, -s.dirZ) : wish > 0.05 && s.mode !== 'stun' ? Math.atan2(-wx, -wz) : s.yaw;
     const rate = s.mode === 'air' ? MOVE.turnRate * 0.55 : MOVE.turnRate;
     s.yaw = wrap(s.yaw + wrap(target - s.yaw) * (1 - Math.exp(-rate * TICK)));
@@ -391,7 +421,9 @@ export class Controller {
       }
     }
     const mx = (s.x - x0) / TICK - bx, mz = (s.z - z0) / TICK - bz;
-    if (wish > 0.05 && speed > 0 && Math.abs(s.x - x0) + Math.abs(s.z - z0) < 0.002) this.recover(s);
+    if (wish > 0.05 && speed > 0 && Math.abs(s.x - x0) + Math.abs(s.z - z0) < 0.002) {
+      this.recover(s);
+    }
     // Running into a wall costs the speed that went into it.
     if (s.y - y0 < 0.004 && Math.hypot(mx, mz) < Math.hypot(s.vx, s.vz) * 0.8) { s.vx = approach(s.vx, mx, 60 * TICK); s.vz = approach(s.vz, mz, 60 * TICK); }
 
@@ -401,9 +433,10 @@ export class Controller {
       s.mover = g.mover; s.surface = g.surface; s.coyote = MOVE.coyote; s.vy = 0; s.peakY = s.y; s.airTime = 0;
       const sp = Math.hypot(s.vx, s.vz);
       s.stride += sp * TICK;
-      const len = s.crouch ? 0.9 : 0.75 + sp * 0.14;
+      // Same as stepLength in src/character/gait.ts, so that feet and footsteps agree.
+      const len = s.crouch ? Math.min(0.22 + sp * 0.24, 0.72) : Math.min(0.17 + sp * 0.265, 0.75 + sp * 0.14);
       if (s.stride > len && s.mode === 'ground') { s.stride = 0; this.events.push({ t: 'step', surface: s.surface, speed: sp }); }
-      if (sp < 0.2) s.stride = 0.4;
+      if (sp < 0.2) s.stride = 0.1;
     } else {
       if (s.mode === 'roll') s.crouch = false;
       this.leaveGround(s);

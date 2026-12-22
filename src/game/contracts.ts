@@ -73,6 +73,8 @@ export interface JoinResult {
   room: string;
   /** Our own last state on the server, when this browser was in the room before and the run was not quit. JSON made by `NetView.send`. */
   resume: string | null;
+  /** This browser already has another tab in the room, so this one is a separate player. */
+  secondTab?: boolean;
 }
 export interface NetView {
   readonly status: NetStatus;
@@ -105,6 +107,8 @@ export interface AudioFrame {
   airborne: boolean;
 }
 export interface AudioView {
+  /** Called when the narrator starts a line, with its length in seconds. Subtitles come from here, because some lines wait for a pause. */
+  onLine: ((text: string, seconds: number) => void) | null;
   /** Browsers only allow sound after a click. */
   unlock(): void;
   update(f: AudioFrame): void;
@@ -143,6 +147,7 @@ export interface UiActions {
   createRoom(): Promise<string>;
   joinRoom(code: string): Promise<void>;
   resume(): void;
+  pause(): void;
   /** Ends the run: next time starts on the ground, like the original. */
   quit(): void;
   /** Gives up the current height and returns to the ground, for anyone who is truly stuck. */

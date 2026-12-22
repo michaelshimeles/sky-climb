@@ -149,8 +149,7 @@ export function createUi(root: HTMLElement, act: UiActions): UiView {
     else if (at !== 'main' && at !== 'loading' && at !== 'touch' && at !== null && at !== home) open(home);
   }
 
-  /** Asks the game to pause the way a player would. */
-  function askPause(): void { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', key: 'p' })); }
+  const askPause = (): void => act.pause();
 
   const nav: Nav = new Nav({
     page: () => (poster.classList.contains('on') ? poster : at && at !== 'loading' ? holder : null),

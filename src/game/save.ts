@@ -32,9 +32,11 @@ export function parseRun(json: string | null): RunSave | null {
 export function validRun(r: RunSave | null, now = Date.now()): r is RunSave {
   return !!r && !!r.state && [r.state.x, r.state.y, r.state.z, r.seconds].every(Number.isFinite) && now - r.savedAt < NET.resumeWindowMs && r.savedAt <= now + 60_000;
 }
-export const loadRun = (): RunSave | null => { const r = read<RunSave>(RUN); return validRun(r) ? r : null; };
-export const saveRun = (r: RunSave): void => write(RUN, r);
-export const clearRun = (): void => { try { localStorage.removeItem(RUN); } catch { /* nothing stored */ } };
+// Two tabs of one browser are two players. Each tab keeps its own copy, and the shared one is for a tab that was closed.
+const ownRun = (): RunSave | null => { try { return JSON.parse(sessionStorage.getItem(RUN) ?? 'null') as RunSave | null; } catch { return null; } };
+export const loadRun = (): RunSave | null => { const own = ownRun(); if (validRun(own)) return own; const r = read<RunSave>(RUN); return validRun(r) ? r : null; };
+export const saveRun = (r: RunSave): void => { write(RUN, r); try { sessionStorage.setItem(RUN, JSON.stringify(r)); } catch { /* private window */ } };
+export const clearRun = (): void => { try { sessionStorage.removeItem(RUN); localStorage.removeItem(RUN); } catch { /* nothing stored */ } };
 
 export const loadSettings = (): Settings => ({ ...DEFAULT_SETTINGS, ...(read<Partial<Settings>>(SETTINGS) ?? {}) });
 export const saveSettings = (s: Settings): void => write(SETTINGS, s);

@@ -124,18 +124,23 @@ export function merge(list: VisualDef[], opts: { flat?: boolean; origin?: THREE.
   out.computeBoundingSphere();
   return out;
 }
+const IDENTITY = new THREE.Matrix4();
 const fract = (x: number) => x - Math.floor(x);
 const clamp255 = (x: number) => Math.round(Math.max(0, Math.min(1, x)) * 255);
 
-interface Cell { center: THREE.Vector3; radius: number; near: THREE.Object3D; far: THREE.Object3D }
+/** One block of scenery. `near` and `far` list its parts inside the shared batches. */
+interface Cell { center: THREE.Vector3; radius: number; near: Part[]; far: Part[]; close: boolean }
+interface Part { batch: THREE.BatchedMesh; id: number }
 
 /** Draws the static scenery in cells with two levels of detail, the moving pieces, the scanned models and the glow lights. */
 export class WorldView {
   readonly group = new THREE.Group();
   readonly movers: THREE.Group[] = [];
   private readonly cells: Cell[] = [];
+  private readonly moverParts: { near: THREE.Object3D[]; far: THREE.Object3D[] }[] = [];
   private readonly models: { obj: THREE.Object3D; pos: THREE.Vector3; size: number; mover: number }[] = [];
-  private readonly glows: { sprite: THREE.Sprite; def: LightDef; mover: number }[] = [];
+  private readonly glows: { def: LightDef; mover: number; at: THREE.Vector3 }[] = [];
+  private glowMesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> | null = null;
   private readonly pool: THREE.PointLight[] = [];
   private lightTimer = 0;
   quality: QualityTier = { near: 120, aniso: 4 };
@@ -151,16 +156,20 @@ export class WorldView {
       if (!l) cells.set(key, (l = []));
       l.push(v);
     }
-    for (const list of cells.values()) this.cells.push(this.cell(list));
+    this.buildCells([...cells.values()]);
     def.movers.forEach((m, i) => {
       const g = new THREE.Group();
       g.name = m.id;
-      for (const mesh of this.byMaterial(m.visuals)) g.add(mesh);
+      const near = this.byMaterial(m.visuals), far = this.flat(m.visuals).map((f) => new THREE.Mesh(f.geom, f.glow ? this.mats.farGlow : this.mats.far));
+      for (const o of far) o.visible = false;
+      for (const o of [...near, ...far]) g.add(o);
       this.group.add(g);
       this.movers.push(g);
-      for (const l of m.lights) this.addGlow(l, i);
+      this.moverParts.push({ near, far });
+      for (const l of m.lights) this.glows.push({ def: l, mover: i, at: new THREE.Vector3(...l.p) });
     });
-    for (const l of def.lights) this.addGlow(l, -1);
+    for (const l of def.lights) this.glows.push({ def: l, mover: -1, at: new THREE.Vector3(...l.p) });
+    this.buildGlows();
     for (let i = 0; i < 4; i++) { const p = new THREE.PointLight(0xffffff, 0, 14, 1.8); this.pool.push(p); this.group.add(p); }
     this.ready = this.loadModels();
   }
@@ -176,35 +185,67 @@ export class WorldView {
     });
   }
 
-  private cell(list: VisualDef[]): Cell {
-    const near = new THREE.Group(), far = new THREE.Group();
-    for (const m of this.byMaterial(list)) near.add(m);
-    const solid = list.filter((v) => !v.detail);
-    const lit = solid.filter((v) => !(MATERIALS[v.mat as MatName] as MatDef).glow);
-    const glow = list.filter((v) => (MATERIALS[v.mat as MatName] as MatDef).glow);
-    if (lit.length) far.add(new THREE.Mesh(merge(lit, { flat: true }), this.mats.far));
-    if (glow.length) far.add(new THREE.Mesh(merge(glow, { flat: true }), this.mats.farGlow));
-    const box = new THREE.Box3().setFromObject(near);
-    const s = box.getBoundingSphere(new THREE.Sphere());
-    near.visible = false;
-    this.group.add(near, far);
-    return { center: s.center, radius: s.radius, near, far };
+  /** Flat-coloured stand-ins for a list of pieces: one mesh for lit pieces and one for glowing ones. */
+  private flat(list: VisualDef[]): { geom: THREE.BufferGeometry; glow: boolean }[] {
+    const isGlow = (v: VisualDef) => !!(MATERIALS[v.mat as MatName] as MatDef).glow;
+    const lit = list.filter((v) => !v.detail && !isGlow(v)), glow = list.filter(isGlow);
+    return [...(lit.length ? [{ geom: merge(lit, { flat: true }), glow: false }] : []), ...(glow.length ? [{ geom: merge(glow, { flat: true }), glow: true }] : [])];
   }
 
-  private static glowTex: THREE.Texture | null = null;
-  private addGlow(l: LightDef, mover: number) {
-    if (!WorldView.glowTex) {
-      const c = document.createElement('canvas'); c.width = c.height = 64;
-      const g = c.getContext('2d')!; const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.42)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-      WorldView.glowTex = new THREE.CanvasTexture(c);
+  /** Puts all static scenery into one batch per material, so the whole tower costs a few dozen draw calls. Cells switch on and off inside it. */
+  private buildCells(lists: VisualDef[][]) {
+    const waiting = new Map<string, { geom: THREE.BufferGeometry; parts: Part[] }[]>();
+    const put = (key: string, geom: THREE.BufferGeometry, parts: Part[]) => { let l = waiting.get(key); if (!l) waiting.set(key, (l = [])); l.push({ geom, parts }); };
+    for (const list of lists) {
+      const cell: Cell = { center: new THREE.Vector3(), radius: 0, near: [], far: [], close: false };
+      const box = new THREE.Box3(), by = new Map<string, VisualDef[]>();
+      for (const v of list) { let l = by.get(v.mat); if (!l) by.set(v.mat, (l = [])); l.push(v); }
+      for (const [mat, l] of by) { const g = merge(l); g.computeBoundingBox(); box.union(g.boundingBox!); put(mat, g, cell.near); }
+      for (const f of this.flat(list)) put(f.glow ? '#glow' : '#far', f.geom, cell.far);
+      const s = box.getBoundingSphere(new THREE.Sphere());
+      cell.center.copy(s.center); cell.radius = s.radius;
+      this.cells.push(cell);
     }
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: WorldView.glowTex, color: l.color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 }));
-    s.scale.setScalar(l.size * 2);
-    s.position.set(...l.p);
-    if (mover >= 0) this.movers[mover]!.add(s); else this.group.add(s);
-    this.glows.push({ sprite: s, def: l, mover });
+    for (const [key, list] of waiting) {
+      const verts = list.reduce((n, x) => n + x.geom.getAttribute('position').count, 0), idx = list.reduce((n, x) => n + x.geom.index!.count, 0);
+      const far = key.startsWith('#'), mat = key === '#far' ? this.mats.far : key === '#glow' ? this.mats.farGlow : this.mats.get(key);
+      const batch = new THREE.BatchedMesh(list.length, verts, idx, mat);
+      batch.sortObjects = false; batch.frustumCulled = false; // each part is culled on its own
+      const solid = !far && !(MATERIALS[key as MatName] as MatDef).opacity;
+      batch.castShadow = batch.receiveShadow = solid;
+      for (const x of list) { const id = batch.addInstance(batch.addGeometry(x.geom)); batch.setMatrixAt(id, IDENTITY); batch.setVisibleAt(id, far); x.parts.push({ batch, id }); x.geom.dispose(); }
+      this.group.add(batch);
+    }
+  }
+
+  /** All glow sprites in one draw call. */
+  private buildGlows() {
+    const n = this.glows.length;
+    if (!n) return;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const at = new Float32Array(n * 4), col = new Float32Array(n * 3), c = new THREE.Color();
+    this.glows.forEach((l, i) => { at.set([...l.def.p, l.def.size], i * 4); c.set(l.def.color).toArray(col, i * 3); });
+    g.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aColor', new THREE.InstancedBufferAttribute(col, 3));
+    g.instanceCount = n;
+    const m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute vec4 aAt; attribute vec3 aColor; varying vec2 vP; varying vec3 vC;
+        void main() { vP = position.xy; vec4 mv = modelViewMatrix * vec4(aAt.xyz, 1.0); float d = -mv.z;
+          float fade = clamp(1.0 - d / (90.0 + aAt.w * 90.0), 0.0, 1.0); vC = aColor * min(1.0, fade * 2.5) * 0.8;
+          mv.xy += position.xy * aAt.w; gl_Position = fade <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv; }`,
+      fragmentShader: `varying vec2 vP; varying vec3 vC;
+        void main() { float r = length(vP); if (r > 1.0) discard; float a = mix(0.42, 0.0, smoothstep(0.2, 1.0, r)) + 0.58 * smoothstep(0.26, 0.0, r);
+          gl_FragColor = vec4(vC * a, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.glowMesh = new THREE.Mesh(g, m);
+    this.glowMesh.frustumCulled = false; this.glowMesh.renderOrder = 5;
+    this.group.add(this.glowMesh);
   }
 
   private async loadModels(): Promise<void> {
@@ -244,8 +285,11 @@ export class WorldView {
     for (const c of this.cells) {
       const d = c.center.distanceTo(cam) - c.radius * 0.7;
       // A little slack stops cells flickering between the two versions.
-      const on = c.near.visible ? d < near + 8 : d < near;
-      if (c.near.visible !== on) { c.near.visible = on; c.far.visible = !on; }
+      const on = c.close ? d < near + 8 : d < near;
+      if (c.close === on) continue;
+      c.close = on;
+      for (const p of c.near) p.batch.setVisibleAt(p.id, on);
+      for (const p of c.far) p.batch.setVisibleAt(p.id, !on);
     }
     if (phys) for (let i = 0; i < this.movers.length; i++) {
       const m = phys.movers[i]!, g = this.movers[i]!;
@@ -253,7 +297,11 @@ export class WorldView {
       g.quaternion.slerpQuaternions(m.prev.q, m.cur.q, alpha);
       const d = g.position.distanceTo(cam);
       g.visible = d < 320 + m.def.radius * 30;
+      if (!g.visible) continue;
+      const parts = this.moverParts[i]!, close = d - m.def.radius < near * 0.85;
+      if (parts.near[0] && parts.near[0].visible !== close) { for (const o of parts.near) o.visible = close; for (const o of parts.far) o.visible = !close; }
     }
+    this.moveGlows();
     for (const m of this.models) {
       const d = m.mover >= 0 ? this.movers[m.mover]!.position.distanceTo(cam) : m.pos.distanceTo(cam);
       m.obj.visible = d < 40 + m.size * 70;
@@ -263,19 +311,31 @@ export class WorldView {
   }
 
   private readonly tmp = new THREE.Vector3();
+  private moveGlows() {
+    const a = this.glowMesh?.geometry.getAttribute('aAt') as THREE.InstancedBufferAttribute | undefined;
+    if (!a) return;
+    let changed = false;
+    for (let i = 0; i < this.glows.length; i++) {
+      const l = this.glows[i]!;
+      if (l.mover < 0) continue;
+      const g = this.movers[l.mover]!;
+      if (!g.visible) continue;
+      l.at.set(...l.def.p).applyQuaternion(g.quaternion).add(g.position);
+      a.setXYZ(i, l.at.x, l.at.y, l.at.z);
+      changed = true;
+    }
+    if (changed) a.needsUpdate = true;
+  }
+
   private assignLights(cam: THREE.Vector3) {
     const list: { d: number; i: number }[] = [];
-    this.glows.forEach((g, i) => {
-      const d = g.sprite.getWorldPosition(this.tmp).distanceTo(cam);
-      g.sprite.visible = d < 90 + g.def.size * 90;
-      if (g.def.power > 0 && d < 40) list.push({ d, i });
-    });
+    this.glows.forEach((g, i) => { if (g.def.power > 0) { const d = this.tmp.copy(g.at).distanceTo(cam); if (d < 40) list.push({ d, i }); } });
     list.sort((a, b) => a.d - b.d);
     this.pool.forEach((p, k) => {
       const l = list[k];
       if (!l) { p.intensity = 0; return; }
       const g = this.glows[l.i]!;
-      g.sprite.getWorldPosition(p.position);
+      p.position.copy(g.at);
       p.color.set(g.def.color); p.intensity = g.def.power * 40; p.distance = 9 + g.def.size * 5;
     });
   }

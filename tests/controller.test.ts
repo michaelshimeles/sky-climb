@@ -170,6 +170,18 @@ describe('falling', () => {
   });
 });
 
+describe('tight spots', () => {
+  it('works free of overlapping scenery', () => {
+    const g = gym((b) => { floor(b); b.box([0, 1, -0.42], [3, 2, 0.5], 'concrete', { rot: 8 }); b.box([0, 1, 0.42], [3, 2, 0.5], 'concrete', { rot: -7 }); b.box([-0.45, 1, 0], [0.5, 2, 3], 'concrete'); b.box([0.45, 1, 0], [0.5, 2, 3], 'concrete'); });
+    const s = newPlayer([0, 0.05, 0]); g.run(s, (_, k) => ({ ...FWD, yaw: Math.floor(k / 60) * 0.8 }), 600);
+    expect(Math.hypot(s.x, s.z)).toBeGreaterThan(1.5);
+  });
+  it('does not pop through a wall someone leans on', () => {
+    const g = gym((b) => { floor(b); b.box([0, 2, -3], [8, 4, 0.4], 'concrete'); });
+    const s = g.spawn([0, 0.1, 0]); g.run(s, FWD, 600); expect(s.z).toBeGreaterThan(-2.8);
+  });
+});
+
 describe('moving pieces', () => {
   it('carries a standing player sideways, up and around', () => {
     const g = gym((b) => {

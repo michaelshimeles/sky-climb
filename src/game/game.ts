@@ -84,6 +84,7 @@ export class Game {
     this.net = createNet();
     this.audio = createAudio();
     this.ui = createUi(uiRoot, this.actions());
+    this.audio.onLine = (text, seconds) => this.ui.subtitle(text, seconds + 0.6);
     this.input.onPause = () => this.pause();
     this.net.onEvent = (e) => {
       const said = { joined: 'joined the climb', left: 'left', dropped: 'lost connection. Their place is kept', back: 'is back', finished: 'reached the top' }[e.t];
@@ -140,8 +141,9 @@ export class Game {
   private actions(): UiActions {
     return {
       solo: () => { const r = loadRun(); this.begin(r && !r.room ? r : null); },
-      createRoom: async () => { const j = await this.net.create(this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume); return j.room; },
-      joinRoom: async (code) => { const j = await this.net.join(code, this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume); },
+      createRoom: async () => { const j = await this.net.create(this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume, !!j.secondTab); return j.room; },
+      joinRoom: async (code) => { const j = await this.net.join(code, this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume, !!j.secondTab); },
+      pause: () => this.pause(),
       resume: () => { this.paused = false; this.ui.hidePause(); this.input.enabled = true; this.input.lock(); this.audio.pause(false); },
       quit: () => { this.net.leave(); clearRun(); this.playing = false; this.paused = false; history.replaceState(null, '', '/'); this.input.enabled = false; this.ui.hidePause(); this.reset(); this.menu(null); },
       restart: () => { this.reset(); this.paused = false; this.ui.hidePause(); this.input.enabled = true; this.input.lock(); this.audio.pause(false); },
@@ -150,12 +152,12 @@ export class Game {
     };
   }
 
-  private enterRoom(room: string, resume: string | null) {
+  private enterRoom(room: string, resume: string | null, secondTab: boolean) {
     history.replaceState(null, '', `/r/${room}`);
     const local = loadRun();
     // Whichever copy of the run is newer wins: this browser may have climbed on while the connection was down.
     const remote = parseRun(resume);
-    const mine = local && local.room === room ? local : null;
+    const mine = !secondTab && local && local.room === room ? local : null;
     this.begin(mine && (!remote || mine.savedAt > remote.savedAt) ? mine : remote);
   }
 
@@ -201,7 +203,7 @@ export class Game {
     this.input.clear();
     this.input.enabled = true;
     this.input.lock();
-    this.say(this.audio.narrate({ t: 'start', resumed: !!save }));
+    this.audio.narrate({ t: 'start', resumed: !!save });
   }
 
   /** A saved player on a moving piece returns to the same spot on that piece, wherever it is now. */
@@ -238,8 +240,6 @@ export class Game {
     saveRun(this.snapshot());
   }
 
-  private say(text: string | null) { if (text) this.ui.subtitle(text); }
-
   private startFlight() {
     const s = this.state, land = this.def.spawn.p;
     this.flight = new EndingFlight([s.x, s.y, s.z], [land[0], 0, land[2]], this.camera.position);
@@ -256,7 +256,7 @@ export class Game {
       // Friends share the clock, so slow motion slows this player only while the world keeps its pace.
       dt = TICK / lerp(1, MOVE.slowScale, this.slow);
       const err = room - (this.worldTime + dt);
-      if (Math.abs(err) > 1) dt += err; else dt += Math.max(-0.4, Math.min(0.4, err * 2)) * dt * 0.5;
+      if (Math.abs(err) > 1) dt += err; else dt += Math.max(-0.5, Math.min(1, err * 2)) * dt;
     }
     this.worldTime += dt;
     this.phys.setTime(this.worldTime, this.state, 340);
@@ -272,14 +272,14 @@ export class Game {
     const s = this.state;
     if (!this.finished) this.seconds += TICK;
     this.idle = active || s.mode !== 'ground' ? 0 : this.idle + TICK;
-    if (this.idle > 0 && Math.floor(this.idle) !== Math.floor(this.idle - TICK) && Math.floor(this.idle) % 45 === 0) this.say(this.audio.narrate({ t: 'idle', seconds: this.idle, height: s.y }));
+    if (this.idle > 0 && Math.floor(this.idle) !== Math.floor(this.idle - TICK) && Math.floor(this.idle) % 45 === 0) this.audio.narrate({ t: 'idle', seconds: this.idle, height: s.y });
     for (const e of this.ctrl.events) {
       this.audio.event(e);
       if (e.t === 'jump') this.jumps++;
       if (e.t === 'land' && e.fell > 6) {
         this.falls++; this.lost += e.fell;
         this.ui.fell(e.fell);
-        this.say(this.audio.narrate({ t: 'fell', lost: e.fell, height: s.y }));
+        this.audio.narrate({ t: 'fell', lost: e.fell, height: s.y });
       }
     }
     this.ctrl.events.length = 0;
@@ -290,21 +290,23 @@ export class Game {
         const first = !this.sections.has(sec.id);
         this.sections.add(sec.id);
         if (first) this.ui.sectionTitle(sec.title, s.y);
-        this.say(this.audio.narrate({ t: 'section', id: sec.id, first }));
+        this.audio.narrate({ t: 'section', id: sec.id, first });
       }
-      if (s.y > this.best) { if (this.best > 20 && Math.floor(s.y / 100) > Math.floor(this.best / 100)) this.say(this.audio.narrate({ t: 'best', height: s.y })); this.best = s.y; }
+      if (s.y > this.best) { if (this.best > 20 && Math.floor(s.y / 100) > Math.floor(this.best / 100)) this.audio.narrate({ t: 'best', height: s.y }); this.best = s.y; }
     }
     for (const t of this.def.triggers) {
       if (this.heard.has(t.id)) continue;
-      if (Math.hypot(t.p[0] - s.x, t.p[1] - s.y, t.p[2] - s.z) < t.r) { if (!t.repeat) this.heard.add(t.id); if (t.say) this.say(this.audio.say(t.say)); }
+      if (Math.hypot(t.p[0] - s.x, t.p[1] - s.y, t.p[2] - s.z) < t.r) { if (!t.repeat) this.heard.add(t.id); if (t.say) this.audio.say(t.say); }
     }
     const f = this.def.finish;
     if (!this.finished && s.mode === 'ground' && Math.hypot(f.p[0] - s.x, f.p[1] - s.y, f.p[2] - s.z) < f.r) {
       this.finished = true;
       this.flightDelay = 4;
+      // The last card frees the mouse, which must not count as pausing.
+      this.input.enabled = false; this.input.clear();
       clearRun();
       this.net.sendFinished(this.seconds);
-      this.say(this.audio.narrate({ t: 'finish', seconds: this.seconds }));
+      this.audio.narrate({ t: 'finish', seconds: this.seconds });
       this.ui.ending({ seconds: this.seconds, falls: this.falls, lost: this.lost, jumps: this.jumps });
     }
   }
@@ -483,7 +485,7 @@ export class Game {
 function nameTag(name: string): THREE.Sprite {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
   const g = c.getContext('2d')!;
-  g.font = '600 58px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 58px "Alegreya Sans", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineWidth = 12; g.lineJoin = 'round'; g.strokeStyle = 'rgba(12,14,20,0.8)';
   g.strokeText(name, 256, 64, 490); g.fillStyle = '#fff'; g.fillText(name, 256, 64, 490);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;

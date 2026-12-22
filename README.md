@@ -39,7 +39,9 @@ The server limits connections and new rooms per address. Behind a proxy it needs
 
 ### The live site
 
-https://sky-climb-production.up.railway.app runs on Railway, in the project `sky-climb`. To put a new version online from this folder:
+Sky Climb is played through Console, together with the other games: https://console-production-d16c9378.up.railway.app. Console runs its own copy, so a change here reaches players only when someone updates Console.
+
+The game also has a Railway project of its own, `sky-climb`, which is switched off. To bring it back from this folder:
 
 ```bash
 npx @railway/cli login      # once
@@ -47,7 +49,7 @@ npx @railway/cli link       # once, choose sky-climb
 npx @railway/cli up
 ```
 
-The service has two variables, `TRUST_PROXY=x-real-ip` and `PORT=4321`, and a health check on `/healthz`. Keep it at one replica, because rooms live in the memory of one process. Climbs in progress carry on through an update: each browser reconnects and brings its room back.
+That service has two variables, `TRUST_PROXY=x-real-ip` and `PORT=4321`, and a health check on `/healthz`. Keep it at one replica, because rooms live in the memory of one process.
 
 ## Controls
 

@@ -3,7 +3,7 @@
 import { chromium } from 'playwright';
 const args = process.argv.slice(2); const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.split('=').slice(1).join('=') ?? d;
 const secs = +opt('seconds', 60), from = +opt('from', 0), to = +opt('to', 99999), only = opt('only'), shots = opt('shots'), every = +opt('every', 15);
-const b = await chromium.launch({ args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: 640, height: 360 } }); p.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await p.addInitScript(() => localStorage.setItem('skyclimb.settings', JSON.stringify({ quality: 'low', name: 'Bot' })));
 await p.goto(`${opt('url', 'http://localhost:4320')}/?dev&autostart${only ? `&only=${only}` : ''}`); await p.waitForFunction(() => window.ready === true, null, { timeout: 60000 });

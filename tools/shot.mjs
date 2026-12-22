@@ -5,7 +5,7 @@
 import { chromium } from 'playwright';
 const args = process.argv.slice(2); const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.split('=').slice(1).join('=') ?? d;
 const [out, ...views] = args.filter((a) => !a.startsWith('--')); const [w, h] = opt('size', '1280x720').split('x').map(Number);
-const b = await chromium.launch({ args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
 const kill = setTimeout(() => { console.error('gave up after 85s'); process.exit(2); }, 85000);
 const p = await b.newPage({ viewport: { width: w, height: h } });
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver/.test(m.text())) console.log(`[${m.type()}]`, m.text().slice(0, 400)); }); p.on('pageerror', (e) => console.log('[pageerror]', e.message));

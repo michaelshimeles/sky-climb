@@ -316,11 +316,11 @@ export class Controller {
     const g0 = this.ground(s, 0.1);
     let bx = 0, bz = 0;
     if (g0?.belt) { bx = g0.belt[0]; bz = g0.belt[2]; }
-    const x0 = s.x, z0 = s.z;
+    const x0 = s.x, y0 = s.y, z0 = s.z;
     this.move(s, (s.vx + bx) * TICK, -0.02, (s.vz + bz) * TICK, true);
     const mx = (s.x - x0) / TICK - bx, mz = (s.z - z0) / TICK - bz;
-    // Running into a wall costs the speed that went into it.
-    if (Math.hypot(mx, mz) < Math.hypot(s.vx, s.vz) * 0.8) { s.vx = approach(s.vx, mx, 60 * TICK); s.vz = approach(s.vz, mz, 60 * TICK); }
+    // Running into a wall costs the speed that went into it. Climbing a slope or a step also shortens the move, but that is not a wall.
+    if (s.y - y0 < 0.004 && Math.hypot(mx, mz) < Math.hypot(s.vx, s.vz) * 0.8) { s.vx = approach(s.vx, mx, 60 * TICK); s.vz = approach(s.vz, mz, 60 * TICK); }
 
     const g = this.ground(s, 0.14);
     if (g) {

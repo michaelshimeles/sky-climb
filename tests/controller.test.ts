@@ -79,6 +79,30 @@ describe('running and jumping', () => {
   });
 });
 
+describe('slopes and walls', () => {
+  // Runs at a ramp that rises toward -Z and returns the height gained.
+  const ramp = (deg: number) => {
+    const a = (deg * Math.PI) / 180, len = 8;
+    const g = gym((b) => { floor(b); b.plank([0, 0, -2], [0, Math.sin(a) * len, -2 - Math.cos(a) * len], 4, 0.4, 'concrete'); });
+    const s = g.spawn([0, 0.1, 0]); let top = 0;
+    g.run(s, (p) => { top = Math.max(top, p.y); return FWD; }, 240);
+    return top / (Math.sin(a) * len);
+  };
+  it.each([15, 25, 34, 40, 46])('runs up a %s degree slope', (deg) => { expect(ramp(deg)).toBeGreaterThan(0.95); });
+  it('cannot walk up a 60 degree slope', () => { expect(ramp(60)).toBeLessThan(0.2); });
+  it('loses its speed against a wall', () => {
+    const g = gym((b) => { floor(b); b.box([0, 2, -6], [6, 4, 1], 'concrete'); });
+    const s = g.spawn([0, 0.1, 0]); g.run(s, { ...FWD, sprint: true }, 120);
+    expect(Math.hypot(s.vx, s.vz)).toBeLessThan(2);
+    expect(s.z).toBeGreaterThan(-5.5);
+  });
+  it('runs up stairs without stopping', () => {
+    const g = gym((b) => { floor(b); b.stairs([0, 0, -2], [0, 4, -8], 3, 'concrete'); b.slab([0, 4, -10], [3, 0.4, 4], 'concrete'); });
+    const s = g.spawn([0, 0.1, 0]); g.run(s, FWD, 200, (p) => p.y > 3.9);
+    expect(s.y).toBeGreaterThan(3.9);
+  });
+});
+
 describe('ledges', () => {
   const wall = (h: number) => {
     const g = gym((b) => { floor(b); b.box([0, h / 2, -4], [4, h, 4], 'concrete'); });

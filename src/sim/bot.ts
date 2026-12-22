@@ -224,7 +224,7 @@ export class Bot {
       // Standing still is simulated once and shared by every trial that starts after it.
       const idle = cloneState(s);
       let at = t;
-      let best: { plan: Plan; window: number } | null = null;
+      let best: { plan: Plan; window: number } | null = null, firstFound = -1;
       const edge = this.runway(s, t, Math.min(gap, 14));
       for (const wait of waits) {
         if (this.spent > this.solveBudget) break;
@@ -266,7 +266,9 @@ export class Bot {
           }
           if (best && best.window >= 0.75) break;
         }
-        if (best && best.window >= (wait > 0 ? 0.3 : 0.75)) break;
+        // A person would also wait for a comfortable moment, so look a little further when the first one is tight.
+        if (best && firstFound < 0) firstFound = wait;
+        if (best && (best.window >= 0.7 || wait - firstFound > 2)) break;
         if (best && !timed) break;
       }
       if (!best) return null;

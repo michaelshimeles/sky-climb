@@ -38,6 +38,8 @@ export const MATERIALS = {
   concretefloor: m('concretefloor', 3.0, null, 'stone'),
   brick: m('brick', 1.3, 'u', 'stone'),
   plaster: m('plaster', 2.6, null, 'stone'),
+  /** Painted wall. Takes its colour from the tint. */
+  stucco: m('stucco', 2.4, null, 'stone', 1, 0, { tintable: true }),
   asphalt: m('asphalt', 3.0, null, 'stone'),
   marble: m('marble', 3.2, 'u', 'stone', 0.55),
   sandstone: m('sandstone', 2.2, 'u', 'stone'),
@@ -55,6 +57,8 @@ export const MATERIALS = {
   plastic: m(null, 1, null, 'plastic', 0.32, 0),
   steel: m(null, 1, null, 'metal', 0.35, 0.9),
   brass: m(null, 1, null, 'metal', 0.28, 1),
+  /** Brass that still reads as brass at night, when there is little to reflect. */
+  gilt: m(null, 1, null, 'metal', 0.4, 0.5),
   porcelain: m(null, 1, null, 'glass', 0.12, 0),
   paper: m(null, 1, null, 'cloth', 0.95, 0),
   crystal: m(null, 1, null, 'crystal', 0.08, 0, { opacity: 0.72 }),

@@ -178,6 +178,7 @@ export class Game {
     this.seconds = this.best = this.falls = this.lost = this.jumps = this.idle = 0;
     this.finished = false;
     this.flightDelay = 0;
+    this.view.hidden.clear();
     if (this.flight) { this.scene.remove(this.flight.group); this.flight.dispose(); this.flight = null; }
     this.section = ''; this.sections.clear(); this.heard.clear();
     this.input.yaw = this.def.spawn.yaw; this.input.pitch = -0.12;
@@ -242,7 +243,8 @@ export class Game {
 
   private startFlight() {
     const s = this.state, land = this.def.spawn.p;
-    this.flight = new EndingFlight([s.x, s.y, s.z], [land[0], 0, land[2]], this.camera.position);
+    this.flight = new EndingFlight([s.x, s.y, s.z], [land[0], 0, land[2]], this.camera.position, this.view.mats);
+    this.view.hidden.add('quiet/kite');
     this.scene.add(this.flight.group);
     this.input.firstPerson = false;
   }
@@ -311,10 +313,26 @@ export class Game {
     }
   }
 
+  /** Share of the chosen resolution in use. Slow graphics cards get fewer pixels instead of fewer frames. */
+  private pixels = 1;
+  private pace = 1 / 60;
+  private paceTimer = 4;
+  private calm = 0;
+  private keepPace(real: number) {
+    if (this.opts.dev || !this.playing || this.paused || real >= 0.1) return;
+    this.pace += (real - this.pace) * 0.03;
+    this.calm += real;
+    if ((this.paceTimer -= real) > 0) return;
+    this.paceTimer = 2;
+    if (this.pace > 1 / 50 && this.pixels > 0.6) { this.pixels = Math.max(0.6, this.pixels * 0.85); this.calm = 0; this.resize(); }
+    else if (this.pace < 1 / 58 && this.pixels < 1 && this.calm > 25) { this.pixels = Math.min(1, this.pixels / 0.92); this.calm = 0; this.resize(); }
+  }
+
   private frame(now: number) {
     const real = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const t0 = performance.now();
+    this.keepPace(real);
     this.input.frame(real);
     // In a room the world cannot stop for one player's pause menu, but the player can.
     const run = this.playing && !(this.paused && this.net.worldTime() === null);
@@ -473,7 +491,7 @@ export class Game {
   resize(): void {
     const w = window.innerWidth, h = window.innerHeight;
     const cap = { low: 1, medium: 1.25, high: 2 }[this.ui.settings.quality];
-    const pr = Math.min(window.devicePixelRatio, cap);
+    const pr = Math.min(window.devicePixelRatio, cap) * this.pixels;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

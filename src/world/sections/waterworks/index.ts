@@ -500,5 +500,6 @@ function exit(b: Builder): void {
   group(b, 'exitdeck', e, 34, (g) => {
     for (const x of [-1.5, 1.5]) { g.rod([x, -0.44, -3.2], [x, -0.44, 3.2], 0.3, 'rust', { tint: P.verdigris, solid: false, segs: 18 }); for (const z of [-2.7, 2.7]) g.rod([x, -0.44, z - 0.08], [x, -0.44, z + 0.08], 0.42, 'brass', { tint: P.brass, solid: false, segs: 18 }); }
   });
+  b.way([-28.4, 190, -16.1], { note: 'end of the line, near edge' });
   b.way(e, { note: 'end of the line' });
 }

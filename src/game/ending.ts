@@ -1,33 +1,23 @@
 import * as THREE from 'three';
-import type { CharacterPose, V3 } from '../shared/types.ts';
+import { merge, type MaterialLibrary } from '../render/worldView.ts';
+import type { CharacterPose, V3, VisualDef } from '../shared/types.ts';
+import { KITE_BOW_TINTS, kiteBow, kiteParts, type KitePart } from '../world/sections/quiet/kite.ts';
 
 const ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 
-/** The kite, as seen in flight: two spars, four stitched panels and a tail of bows. Its nose points up, its face toward +Z. */
-export function makeKite(size = 1.75): { group: THREE.Group; tail: THREE.Object3D[] } {
+const HEIGHT = 3.5;
+
+/** The kite from the lamp, with its tail of bows, ready to fly. Nose up, face toward +Z. */
+function makeKite(mats: MaterialLibrary): { group: THREE.Group; tail: THREE.Object3D[] } {
   const group = new THREE.Group();
-  const top: V3 = [0, size, 0], bottom: V3 = [0, -size * 1.25, 0], left: V3 = [-size * 0.86, size * 0.35, 0], right: V3 = [size * 0.86, size * 0.35, 0], mid: V3 = [0, size * 0.35, 0.16 * size];
-  const panel = (a: V3, b: V3, c: V3, color: number) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...a, ...b, ...c]), 3));
-    g.computeVertexNormals();
-    group.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.75, emissive: color, emissiveIntensity: 0.18 })));
+  const build = (parts: KitePart[], tint?: number) => {
+    const g = new THREE.Group(), by = new Map<string, VisualDef[]>();
+    for (const p of parts) { let l = by.get(p.mat); if (!l) by.set(p.mat, (l = [])); l.push({ geom: p.geom, mat: p.mat, m: new THREE.Matrix4(), tint: new THREE.Color(tint !== undefined && p.kind === 'panel' ? tint : p.tint), detail: false }); }
+    for (const [mat, l] of by) { const m = new THREE.Mesh(merge(l), mats.get(mat)); m.castShadow = true; g.add(m); }
+    return g;
   };
-  panel(top, left, mid, 0xd8322a); panel(top, mid, right, 0xb9241f); panel(left, bottom, mid, 0xb9241f); panel(mid, bottom, right, 0xe04a37);
-  const spar = (a: V3, b: V3) => {
-    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, d.length(), 6), new THREE.MeshStandardMaterial({ color: 0xe3cfa2, roughness: 0.7 }));
-    m.position.copy(A).add(B).multiplyScalar(0.5); m.position.z -= 0.02;
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-    group.add(m);
-  };
-  spar(top, bottom); spar(left, right);
-  const bow = new THREE.BufferGeometry();
-  bow.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, -0.2, 0.1, 0.03, -0.2, -0.1, -0.03, 0, 0, 0, 0.2, -0.1, 0.03, 0.2, 0.1, -0.03]), 3));
-  bow.computeVertexNormals();
-  const bowMat = new THREE.MeshStandardMaterial({ color: 0xf3e6c8, side: THREE.DoubleSide, roughness: 0.8 });
-  const tail = Array.from({ length: 9 }, () => { const m = new THREE.Mesh(bow, bowMat); group.add(m); return m; });
-  group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+  group.add(build(kiteParts(HEIGHT)));
+  const tail = Array.from({ length: 9 }, (_, i) => { const b = build(kiteBow(0.3), KITE_BOW_TINTS[i % KITE_BOW_TINTS.length]); group.add(b); return b; });
   return { group, tail };
 }
 
@@ -38,7 +28,7 @@ export function makeKite(size = 1.75): { group: THREE.Group; tail: THREE.Object3
 export class EndingFlight {
   readonly group = new THREE.Group();
   readonly seconds = 74;
-  private readonly kite = makeKite();
+  private readonly kite: ReturnType<typeof makeKite>;
   private readonly string: THREE.Line;
   private readonly from = new THREE.Vector3();
   private readonly pos = new THREE.Vector3();
@@ -49,7 +39,8 @@ export class EndingFlight {
   private readonly startRadius: number;
   t = 0;
 
-  constructor(start: V3, private readonly land: V3, camera: THREE.Vector3) {
+  constructor(start: V3, private readonly land: V3, camera: THREE.Vector3, mats: MaterialLibrary) {
+    this.kite = makeKite(mats);
     this.from.set(...start);
     this.pos.copy(this.from); this.prev.copy(this.from); this.cam.copy(camera);
     this.look.set(start[0], start[1] + 1.4, start[2]);
@@ -94,7 +85,7 @@ export class EndingFlight {
     k.rotation.set(-0.75 + Math.sin(this.t * 1.3) * 0.08, yaw + Math.PI, Math.sin(this.t * 1.7) * 0.16, 'YXZ');
     this.kite.tail.forEach((b, i) => {
       const f = i + 1;
-      b.position.set(Math.sin(this.t * 4 - f * 0.8) * 0.1 * f, -2.2 - f * 0.42, -Math.cos(this.t * 3 - f * 0.6) * 0.07 * f);
+      b.position.set(Math.sin(this.t * 4 - f * 0.8) * 0.1 * f, -HEIGHT * 0.58 - f * 0.42, -Math.cos(this.t * 3 - f * 0.6) * 0.07 * f);
       b.rotation.set(0, Math.sin(this.t * 3 + f) * 0.8, Math.sin(this.t * 5 - f) * 0.5);
     });
     const p = this.string.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -117,5 +108,6 @@ export class EndingFlight {
     };
   }
 
-  dispose(): void { this.group.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.Line) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }); }
+  /** The materials belong to the world and stay. */
+  dispose(): void { this.group.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.geometry.dispose(); }); (this.string.material as THREE.Material).dispose(); }
 }

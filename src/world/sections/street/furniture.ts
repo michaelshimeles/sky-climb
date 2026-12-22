@@ -9,7 +9,7 @@ import { bar, block, bx, cb, cy, draw, fuse, letters, lump, mat4, once, profile,
 export const PINK = 0xe8a79c, MINT = 0x9fd0b8, CREAM = 0xf1e4c8, BRICK = 0xb5664a, CYAN = 0x35e0ff, IRON = 0x2b3a3c, INK = 0x15191c;
 const WARM = 0xffbe6e;
 /** Light, even wall finish. The plaster texture is too dark for painted houses. */
-export const STUCCO: MatName = 'cloth';
+export const STUCCO: MatName = 'stucco';
 
 // ---- cars ----
 

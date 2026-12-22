@@ -63,6 +63,8 @@ function kite(b: Builder): void {
       b.ball([0, -0.2, 0], 0.17, 'glow', { tint: 0xffdf9c, solid: false, segs: 14 });
       b.light([0, -0.25, 0], 0xffd28a, 1.5, 1);
     });
+    // Kite, string and tail are one moving piece: it stirs in the wind, and it can leave the lamp when the ending starts.
+    b.mover('kite', [0, 0, 0], { k: 'swing', axis: [0, 0, 1], amp: 0.03, period: 5.5, pivot: [0.1, 4.3, 0] }, () => {
     const H = 3.5, k: V3 = [-0.5, 2.62, 0.16], tilt: V3 = [-9, 7, 13];
     b.at(k, tilt, () => {
       b.light([0, 0.3, 1.6], 0xffd9b0, 0.01, 0.16);
@@ -74,5 +76,6 @@ function kite(b: Builder): void {
     const t0 = new Array(9).fill(0).map((_, i): V3 => { const f = i / 8; return [-0.95 - 2.1 * f, 0.66 - 0.6 * Math.min(1, f * 2.0) - 0.75 * f * f, 0.45 + 0.5 * Math.sin(f * 6) + 0.2 * f]; });
     b.tube([[-0.92, 0.72, 0.42], ...t0], 0.012, 'cloth', { tint: 0xf6e6c4, solid: false, segs: 4 });
     t0.forEach((p, i) => { b.at([p[0], p[1] + 0.03, p[2]], [i < 3 ? 0 : -60, i * 50, i * 23], () => { for (const q of kiteBow(0.3)) b.mesh(q.geom, q.mat, mat4(), { tint: q.kind === 'panel' ? KITE_BOW_TINTS[i % 3] : q.tint, detail: true }); }); });
+    });
   });
 }

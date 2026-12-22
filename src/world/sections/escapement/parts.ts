@@ -6,7 +6,7 @@ import type { MatName } from '../../materials.ts';
 
 export const TAU = Math.PI * 2;
 /** Satin lacquered metal for the big surfaces. Bare brass only mirrors the night and goes black, so it is kept for edges and turned parts. */
-export const BODY: MatName = 'paint';
+export const BODY: MatName = 'gilt';
 export const RAD = Math.PI / 180;
 
 export const C = {

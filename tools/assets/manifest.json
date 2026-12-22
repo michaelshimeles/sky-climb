@@ -27,7 +27,8 @@
     "cloth": "rough_linen",
     "rooftile": "clay_roof_tiles_02",
     "velvet": "velour_velvet",
-    "cobble": "cobblestone_floor_08"
+    "cobble": "cobblestone_floor_08",
+    "stucco": "white_stucco"
   },
   "models": {
     "bust": [
@@ -316,6 +317,10 @@
     "concrete": {
       "sat": 0.6,
       "mean": 150
+    },
+    "stucco": {
+      "gray": true,
+      "mean": 208
     }
   }
 }

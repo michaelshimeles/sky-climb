@@ -143,6 +143,8 @@ export class WorldView {
   private glowMesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> | null = null;
   private readonly pool: THREE.PointLight[] = [];
   private lightTimer = 0;
+  /** Moving pieces the game has taken off the stage. */
+  readonly hidden = new Set<string>();
   quality: QualityTier = { near: 120, aniso: 4 };
   /** Resolves when the scanned models have arrived. The game is playable before that. */
   readonly ready: Promise<void>;
@@ -296,7 +298,7 @@ export class WorldView {
       g.position.lerpVectors(m.prev.p, m.cur.p, alpha);
       g.quaternion.slerpQuaternions(m.prev.q, m.cur.q, alpha);
       const d = g.position.distanceTo(cam);
-      g.visible = d < 320 + m.def.radius * 30;
+      g.visible = d < 320 + m.def.radius * 30 && !this.hidden.has(m.def.id);
       if (!g.visible) continue;
       const parts = this.moverParts[i]!, close = d - m.def.radius < near * 0.85;
       if (parts.near[0] && parts.near[0].visible !== close) { for (const o of parts.near) o.visible = close; for (const o of parts.far) o.visible = !close; }

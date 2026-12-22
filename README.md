@@ -8,6 +8,12 @@ It plays like Only Up! (SCKR Games, 2023), with an original world, character, st
 
 "Sky Climb" is a working title.
 
+| | |
+|---|---|
+| ![Tin Town](docs/media/town.webp) | ![Loose Rails](docs/media/rails.webp) |
+| ![Marble Garden](docs/media/marble.webp) | ![Night Fair](docs/media/fair.webp) |
+| ![The Far Quiet](docs/media/quiet.webp) | ![Looking down from 958 metres](docs/media/down.webp) |
+
 ## Play it on this machine
 
 You need Node 22 or newer.

@@ -186,7 +186,11 @@ export function createUi(root: HTMLElement, act: UiActions): UiView {
     if (nav.key(e)) e.preventDefault();
     if (end) e.stopPropagation();
   }, true);
-  window.addEventListener('resize', () => bowTo(document.activeElement as HTMLElement | null));
+  window.addEventListener('resize', () => {
+    bowTo(document.activeElement as HTMLElement | null);
+    const band = poster.querySelector<HTMLElement>('.band');
+    if (band) root.style.setProperty('--band', `${band.offsetHeight}px`);
+  });
   window.addEventListener('gamepadconnected', () => { if (at === 'touch') c.open(c.invited ? 'join' : 'main'); });
   // A capture asked for just before a page opened can arrive after it.
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && (at !== null || poster.classList.contains('on'))) document.exitPointerLock(); });
@@ -278,6 +282,8 @@ export function createUi(root: HTMLElement, act: UiActions): UiView {
         if (at !== null) { endTimer = window.setTimeout(show, 600); return; }
         root.dataset.page = 'ending';
         poster.classList.add('on');
+        const fit = () => root.style.setProperty('--band', `${poster.querySelector<HTMLElement>('.band')?.offsetHeight ?? 0}px`);
+        fit(); void document.fonts?.ready.then(fit);
         if (document.pointerLockElement) document.exitPointerLock();
         nav.focus(poster.querySelector<HTMLElement>('[data-nav=first]') ?? undefined, false);
         nav.watch();

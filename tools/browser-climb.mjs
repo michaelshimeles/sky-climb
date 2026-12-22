@@ -19,16 +19,17 @@ await p.evaluate((from) => {
   window.keyEvents = 0; for (const t of ['keydown', 'keyup', 'mousemove']) window.addEventListener(t, () => window.keyEvents++, true);
   s.climb(from);
 }, from);
-const t0 = Date.now(), trace = []; let last = null, said = 0;
+const t0 = Date.now(), trace = []; let last = null, said = 0, reachedTop = null, home = false;
 const sample = () => p.evaluate(() => { const g = window.sky.game, w = window.sky.where(); return { ...w, events: window.keyEvents, frames: g.stats.frames, finished: g.finished, flying: !!g.flight, finishIn: g.def.route.length - 1 }; });
 while (Date.now() - t0 < secs * 1000) {
   await p.waitForTimeout(1000); last = await sample(); const t = (Date.now() - t0) / 1000;
+  if (last.finished && reachedTop === null) { reachedTop = t; console.log(`${t.toFixed(0)}s  reached the ending`); } // the game starts a new climb after the flight home, so remember it
   trace.push([+t.toFixed(1), +last.x.toFixed(2), +last.y.toFixed(2), +last.z.toFixed(2), last.node]);
   if (t - said > 60) { said = t; console.log(`${t.toFixed(0)}s  step ${last.node}/${last.finishIn}  ${last.y.toFixed(0)} m  ${(last.frames / t).toFixed(0)} fps`); }
   if (last.bot === 'stuck' || last.node >= to) break;
-  if (last.finished && !last.flying && trace.length > 5 && trace.at(-6)[2] < 1) break; // carried home
+  if (reachedTop !== null && !last.flying && last.y < 1) { home = true; break; } // carried home
 }
-const ok = last.bot !== 'stuck' && (last.finished || last.node >= to);
-console.log(JSON.stringify({ ok, seconds: (Date.now() - t0) / 1000, ...last, pageErrors: errors.slice(0, 5) }));
+const ok = last.bot !== 'stuck' && (reachedTop !== null || last.node >= to);
+console.log(JSON.stringify({ ok, reachedTop, home, seconds: (Date.now() - t0) / 1000, ...last, pageErrors: errors.slice(0, 5) }));
 if (opt('trace')) fs.writeFileSync(opt('trace'), JSON.stringify({ ok, last, errors, trace }));
 await ctx.close(); await b.close(); process.exit(ok ? 0 : 1);

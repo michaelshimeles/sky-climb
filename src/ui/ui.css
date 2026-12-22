@@ -221,6 +221,8 @@
 
 .sub { left: 50%; bottom: 5.5%; max-width: min(44rem, 74vw); transform: translateX(-50%); padding: .42rem 1rem .5rem; background: rgb(24 20 32 / .66); color: #fbf4e4; font: 500 1.36rem/1.26 var(--text); text-align: center; text-wrap: balance; opacity: 0; transition: opacity .25s; }
 .sub.on { opacity: 1; }
+/* Above the last card, never on it. */
+.sc[data-page=ending] .sub { bottom: calc(var(--band, 11rem) + 1.1rem); }
 .sc:is([data-page=pause], [data-page=invite], [data-page=settings]) .sub { left: calc(50% + 14rem); max-width: 36rem; }
 
 /* Paper slips. The shadow sits on the slip, the cut on the layer behind it, or the cut would remove the shadow. */

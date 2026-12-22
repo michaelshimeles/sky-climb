@@ -5,7 +5,10 @@ import { chromium } from 'playwright';
 os.setPriority(10);
 const args = process.argv.slice(2), opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.split('=').slice(1).join('=') ?? d, url = opt('url', 'http://localhost:4321'), shots = opt('shots');
 const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] }); const kill = setTimeout(() => { console.log('gave up after 140 s'); process.exit(2); }, 140_000);
-const ctx = await b.newContext({ viewport: { width: 960, height: 540 } }), p = await ctx.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => void d.accept());
+// Pictures need the size and the light; the checks alone run faster without.
+const ctx = await b.newContext({ viewport: shots ? { width: 960, height: 540 } : { width: 640, height: 360 } });
+if (!shots) await ctx.addInitScript(() => { if (!localStorage.getItem('skyclimb.settings')) localStorage.setItem('skyclimb.settings', JSON.stringify({ quality: 'low' })); });
+const p = await ctx.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => void d.accept());
 let bad = 0, n = 0; const check = (name, ok, detail = '') => { if (!ok) bad++; console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? `: ${detail}` : ''}`); };
 const shot = async (name) => { if (shots) await p.screenshot({ path: `${shots}-${n++}-${name}.jpg`, type: 'jpeg', quality: 85 }); };
 const state = () => p.evaluate(() => { const g = window.sky.game, s = g.state; return { x: s.x, y: s.y, z: s.z, mode: s.mode, playing: g.playing, paused: g.paused, yaw: g.input.yaw, pitch: g.input.pitch, locked: !!document.pointerLockElement, slow: g.slow, first: g.input.firstPerson, crouch: s.crouch, zoom: g.input.zoom }; });
@@ -16,7 +19,7 @@ const click = async (text) => { await p.getByRole('button', { name: text }).firs
 await load(); await shot('menu');
 await click(/climb alone/i); let s = await state();
 check('the menu starts a climb and captures the mouse', s.playing && s.locked, JSON.stringify({ playing: s.playing, locked: s.locked })); await shot('start');
-const yaw0 = s.yaw; await p.mouse.move(480, 270); await p.mouse.move(700, 300, { steps: 6 }); await p.waitForTimeout(250); s = await state(); check('the mouse turns the camera', Math.abs(s.yaw - yaw0) > 0.1, `${(s.yaw - yaw0).toFixed(2)} rad`);
+const yaw0 = s.yaw; await p.mouse.move(320, 180); await p.mouse.move(540, 210, { steps: 6 }); await p.waitForTimeout(250); s = await state(); check('the mouse turns the camera', Math.abs(s.yaw - yaw0) > 0.1, `${(s.yaw - yaw0).toFixed(2)} rad`);
 await p.evaluate(() => { window.sky.game.input.yaw = 0; }); let a = await state();
 await p.keyboard.down('KeyW'); await ticks(40); await p.keyboard.down('ShiftLeft'); await ticks(30); await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyW'); s = await state(); check('W runs forward', a.z - s.z > 2, `${(a.z - s.z).toFixed(1)} m`);
 a = await state(); await p.evaluate(() => { const g = window.sky.game; window.topY = -9; const t = setInterval(() => { window.topY = Math.max(window.topY, g.state.y); }, 1); setTimeout(() => clearInterval(t), 20000); }); await p.keyboard.press('Space'); await ticks(70); const top = await p.evaluate(() => window.topY); check('Space jumps', top - a.y > 0.8, `${(top - a.y).toFixed(2)} m`);

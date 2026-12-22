@@ -1,0 +1,17 @@
+.git
+.github
+.artifacts
+.cache
+.t3
+node_modules
+dist
+dist-server
+dev
+docs
+tests
+tools
+*.log
+.env
+.env.*
+Dockerfile
+.dockerignore

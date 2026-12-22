@@ -1,0 +1,326 @@
+{
+  "textures": {
+    "planks": "weathered_planks",
+    "beam": "rough_wood",
+    "bluewood": "blue_painted_planks",
+    "plywood": "plywood",
+    "darkwood": "dark_wood",
+    "finewood": "fine_grained_wood",
+    "corrugated": "corrugated_iron_02",
+    "rustcorr": "rusty_corrugated_iron",
+    "container": "box_profile_metal_sheet",
+    "rust": "rusty_metal_02",
+    "paintedmetal": "rusty_painted_metal",
+    "plate": "metal_plate",
+    "concrete": "concrete_wall_008",
+    "concretefloor": "concrete_floor_worn_001",
+    "brick": "red_brick_03",
+    "plaster": "worn_plaster_wall",
+    "asphalt": "asphalt_02",
+    "marble": "marble_01",
+    "sandstone": "white_sandstone_bricks",
+    "rock": "rock_face_03",
+    "grass": "leafy_grass",
+    "dirt": "dirt_floor",
+    "gravel": "gravel_road",
+    "moon": "moon_01",
+    "cloth": "rough_linen",
+    "rooftile": "clay_roof_tiles_02",
+    "velvet": "velour_velvet",
+    "cobble": "cobblestone_floor_08",
+    "stucco": "white_stucco"
+  },
+  "models": {
+    "bust": [
+      "marble_bust_01",
+      6000,
+      1024
+    ],
+    "horse": [
+      "horse_statue_01",
+      7000,
+      1024
+    ],
+    "gothic": [
+      "gothic_statue",
+      7000,
+      1024
+    ],
+    "gnome": [
+      "garden_gnome",
+      5000,
+      1024
+    ],
+    "lion": [
+      "lion_head",
+      5000,
+      1024
+    ],
+    "cat": [
+      "concrete_cat_statue",
+      5000,
+      1024
+    ],
+    "duck": [
+      "rubber_duck_toy",
+      3000,
+      512
+    ],
+    "elephant": [
+      "carved_wooden_elephant",
+      5000,
+      1024
+    ],
+    "whale": [
+      "bronze_whale_statue",
+      5000,
+      1024
+    ],
+    "chess": [
+      "chess_set",
+      14000,
+      1024
+    ],
+    "armchair": [
+      "ArmChair_01",
+      6000,
+      1024
+    ],
+    "woodchair": [
+      "WoodenChair_01",
+      3000,
+      512
+    ],
+    "monobloc": [
+      "plastic_monobloc_chair_01",
+      3000,
+      512
+    ],
+    "grandclock": [
+      "vintage_grandfather_clock_01",
+      7000,
+      1024
+    ],
+    "alarmclock": [
+      "alarm_clock_01",
+      6000,
+      1024
+    ],
+    "pocketwatch": [
+      "pocket_watch",
+      6000,
+      1024
+    ],
+    "boombox": [
+      "boombox",
+      6000,
+      1024
+    ],
+    "tv": [
+      "Television_01",
+      4000,
+      1024
+    ],
+    "ukulele": [
+      "Ukulele_01",
+      5000,
+      1024
+    ],
+    "teaset": [
+      "tea_set_01",
+      10000,
+      1024
+    ],
+    "typewriter": [
+      "vintage_telephone_wall_clock",
+      6000,
+      1024
+    ],
+    "camera": [
+      "Camera_01",
+      6000,
+      1024
+    ],
+    "suitcase": [
+      "vintage_suitcase",
+      4000,
+      1024
+    ],
+    "galleon": [
+      "dutch_ship_large_01",
+      20000,
+      1024
+    ],
+    "barrel": [
+      "Barrel_01",
+      1500,
+      512
+    ],
+    "woodbarrel": [
+      "wine_barrel_01",
+      2500,
+      512
+    ],
+    "crate": [
+      "wooden_crate_01",
+      1800,
+      512
+    ],
+    "tyre": [
+      "old_tyre",
+      2000,
+      512
+    ],
+    "trashcan": [
+      "metal_trash_can",
+      2500,
+      512
+    ],
+    "aircon": [
+      "exterior_aircon_unit",
+      2500,
+      512
+    ],
+    "hydrant": [
+      "fire_hydrant",
+      3000,
+      512
+    ],
+    "streetlamp": [
+      "street_lamp_01",
+      3000,
+      512
+    ],
+    "coveredcar": [
+      "covered_car",
+      5000,
+      1024
+    ],
+    "roadbarrier": [
+      "concrete_road_barrier",
+      800,
+      512
+    ],
+    "desklamp": [
+      "desk_lamp_arm_01",
+      5000,
+      512
+    ],
+    "chandelier": [
+      "Chandelier_01",
+      9000,
+      512
+    ],
+    "treasure": [
+      "treasure_chest",
+      5000,
+      1024
+    ],
+    "lantern": [
+      "Lantern_01",
+      4000,
+      512
+    ],
+    "boulder": [
+      "namaqualand_boulder_04",
+      3000,
+      1024
+    ],
+    "moonrock": [
+      "moon_rock_03",
+      2500,
+      512
+    ],
+    "deadtree": [
+      "dead_tree_trunk",
+      4000,
+      1024
+    ],
+    "bed": [
+      "old_bed_frame",
+      5000,
+      512
+    ],
+    "bathbucket": [
+      "wooden_bucket_01",
+      2500,
+      512
+    ],
+    "propane": [
+      "propane_tank",
+      2500,
+      512
+    ],
+    "teddyrat": [
+      "street_rat",
+      4000,
+      512
+    ],
+    "globebust": [
+      "bull_head",
+      5000,
+      1024
+    ],
+    "spaceinst": [
+      "vintage_spacecraft_instrument",
+      6000,
+      1024
+    ],
+    "books": [
+      "book_encyclopedia_set_01",
+      4000,
+      1024
+    ]
+  },
+  "adjust": {
+    "container": {
+      "gray": true,
+      "mean": 205
+    },
+    "cloth": {
+      "gray": true,
+      "mean": 215
+    },
+    "velvet": {
+      "gray": true,
+      "mean": 205
+    },
+    "marble": {
+      "sat": 0.35,
+      "mean": 205
+    },
+    "planks": {
+      "mean": 118
+    },
+    "finewood": {
+      "mean": 92
+    },
+    "plate": {
+      "sat": 0.35,
+      "mean": 95
+    },
+    "grass": {
+      "hue": 28,
+      "sat": 1.25,
+      "mean": 112
+    },
+    "corrugated": {
+      "mean": 125
+    },
+    "sandstone": {
+      "mean": 160,
+      "sat": 0.8
+    },
+    "moon": {
+      "mean": 165
+    },
+    "concrete": {
+      "sat": 0.6,
+      "mean": 150
+    },
+    "stucco": {
+      "gray": true,
+      "mean": 208
+    }
+  }
+}

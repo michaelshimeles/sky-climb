@@ -39,7 +39,7 @@ The server limits connections and new rooms per address. Behind a proxy it needs
 
 ### The live site
 
-Sky Climb is played through Console, together with the other games: https://console-production-d16c9378.up.railway.app. Console runs its own copy, so a change here reaches players only when someone updates Console.
+Sky Climb is played through Console, together with the other games: https://gameplane.dev. Console runs its own copy, so a change here reaches players only when someone updates Console.
 
 The game also has a Railway project of its own, `sky-climb`, which is switched off. To bring it back from this folder:
 

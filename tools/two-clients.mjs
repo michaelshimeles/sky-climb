@@ -38,7 +38,7 @@ await new Promise((r) => relay.listen(0, '127.0.0.1', r));
 const line = `ws://127.0.0.1:${relay.address().port}/ws`;
 
 // ---- two browsers ----
-const browser = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+const browser = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: [/* a page on a public address may not reach the relay on this machine otherwise */ '--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
 async function open(name, coat, viaRelay) {
   const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage();
   page.on('pageerror', (e) => console.log(`[${name}]`, e.message));

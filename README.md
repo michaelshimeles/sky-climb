@@ -37,6 +37,18 @@ One process serves the game and the multiplayer rooms, so one container on any h
 
 The server limits connections and new rooms per address. Behind a proxy it needs to know who is really calling. One proxy with a private address works without any setting. Otherwise set `TRUST_PROXY` to the number of proxies in front, or to the header that carries the caller, such as `cf-connecting-ip`.
 
+### The live site
+
+https://sky-climb-production.up.railway.app runs on Railway, in the project `sky-climb`. To put a new version online from this folder:
+
+```bash
+npx @railway/cli login      # once
+npx @railway/cli link       # once, choose sky-climb
+npx @railway/cli up
+```
+
+The service has two variables, `TRUST_PROXY=x-real-ip` and `PORT=4321`, and a health check on `/healthz`. Keep it at one replica, because rooms live in the memory of one process. Climbs in progress carry on through an update: each browser reconnects and brings its room back.
+
 ## Controls
 
 | | Keyboard and mouse | Gamepad |

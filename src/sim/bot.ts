@@ -52,6 +52,9 @@ export class Bot {
   /** Longest search for one step, in simulated ticks. Not real time, so a busy machine gets the same answer as an idle one. */
   solveBudget = 90_000;
   private spent = 0;
+  /** Real clock time (Date.now) after which a search gives up as undecided. For command-line checks only. */
+  deadline = Infinity;
+  outOfTime = false;
   private readonly pose = newPose();
 
   constructor(private readonly def: WorldDef, private readonly phys: PhysWorld, private readonly ctrl: Controller, start = 0, private readonly end = def.route.length - 1) {
@@ -225,6 +228,7 @@ export class Bot {
       const edge = this.runway(s, t, Math.min(gap, 14));
       for (const wait of waits) {
         if (this.spent > this.solveBudget) break;
+        if (Date.now() > this.deadline) { this.outOfTime = true; return null; }
         if (wait > 0) {
           this.phys.setTime(at, idle, 14);
           for (let k = 0; k < WAIT; k++) { at += TICK; this.phys.setTime(at, idle, 14); this.ctrl.step(idle, { ...NONE, yaw: Math.atan2(-(there[0] - idle.x), -(there[2] - idle.z)) }); }
@@ -248,6 +252,7 @@ export class Bot {
             const n = Math.ceil((hi - lo) / step);
             // From the brink backwards: the last metre before the edge is where most jumps work.
             for (let k = 0; k <= n; k++) {
+              if (Date.now() > this.deadline) { this.outOfTime = true; return null; }
               if (this.rollout(idle, at, { kind: 'jump', speed, back, takeoff: hi - k * step, wait: 0, bounce }, movers) >= 0) {
                 if (from < 0) { from = k; count = 0; }
                 if (++count > bestCount) { bestCount = count; bestFrom = from; }

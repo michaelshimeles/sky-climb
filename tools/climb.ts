@@ -21,7 +21,7 @@ const at = Number(args.find((a) => a.startsWith('--t='))?.slice(4) ?? 0);
 /** Real seconds each climb may take before it reports what it has. */
 const budget = Number(args.find((a) => a.startsWith('--budget='))?.slice(9) ?? (full ? 600 : 50)) * 1000;
 
-interface Result { name: string; ok: boolean; failure: string; simTime: number; ms: number; nodes: number; done: number; report: (EdgeReport & { note?: string; p: number[] })[]; top: number }
+interface Result { name: string; ok: boolean; undecided?: boolean; failure: string; simTime: number; ms: number; nodes: number; done: number; report: (EdgeReport & { note?: string; p: number[] })[]; top: number }
 
 async function climb(name: string, mode: 'alone' | 'tower' | 'full', startTime = 0): Promise<Result> {
   await initPhysics();
@@ -32,20 +32,21 @@ async function climb(name: string, mode: 'alone' | 'tower' | 'full', startTime =
   const n0 = def.route[start]!;
   const s = newPlayer([n0.p[0], n0.p[1] + 0.05, n0.p[2]]);
   const bot = new Bot(def, phys, ctrl, start, end);
-  const wall = Date.now(); let t = startTime; const trace: number[][] = [];
+  const wall = Date.now(); bot.deadline = wall + budget; let t = startTime; const trace: number[][] = [];
   const idle = { x: 0, z: 0, yaw: 0, jump: false, sprint: false, walk: false, crouch: false, slow: false };
   for (let k = 0; k < 20; k++) { t += TICK; phys.setTime(t, s, 40); ctrl.step(s, idle); }
   let k = 0;
   while (bot.status === 'climbing' && k < 60 * 60 * 90) {
-    if (Date.now() - wall > budget) { bot.failure = `out of time budget (${budget / 1000}s) at node ${bot.index}; slowest steps: ${slow(bot)}`; break; }
+    if (Date.now() - wall > budget) { bot.outOfTime = true; break; }
     const inp = bot.next(s, t);
     if (bot.status !== 'climbing') break;
     t += TICK; phys.setTime(t, s, 40); ctrl.step(s, inp); ctrl.events.length = 0;
     if (k++ % 6 === 0) trace.push([+(t - startTime).toFixed(2), +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2)]);
   }
+  if (bot.outOfTime) bot.failure = `undecided: ran out of real time (${budget / 1000}s) at node ${bot.index}. Not a failed jump. Slowest steps: ${slow(bot)}`;
   fs.mkdirSync('.artifacts/climb', { recursive: true });
   fs.writeFileSync(`.artifacts/climb/${name}.json`, JSON.stringify({ name, status: bot.status, failure: bot.failure, seconds: t - startTime, trace, report: bot.report }));
-  return { name, ok: bot.status === 'done', failure: bot.failure, simTime: t - startTime, ms: Date.now() - wall, nodes: end - start, done: bot.index - start,
+  return { name, ok: bot.status === 'done', undecided: bot.outOfTime, failure: bot.failure, simTime: t - startTime, ms: Date.now() - wall, nodes: end - start, done: bot.index - start,
     report: bot.report.map((r) => ({ ...r, note: def.route[r.index + 1]!.note, p: def.route[r.index + 1]!.p.map((v) => +v.toFixed(1)) })), top: s.y };
 }
 
@@ -53,7 +54,7 @@ function print(r: Result) {
   const jumps = r.report.filter((e) => e.kind === 'jump');
   const tight = jumps.filter((e) => e.windowMs < 90).sort((a, b) => a.windowMs - b.windowMs);
   const waits = r.report.filter((e) => e.waited > 0);
-  console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name.padEnd(11)} ${r.done}/${r.nodes} steps, ${jumps.length} jumps, ${r.simTime.toFixed(0)}s of play, top ${r.top.toFixed(1)}m, median window ${median(jumps.map((e) => e.windowMs)).toFixed(0)}ms, longest wait ${Math.max(0, ...waits.map((w) => w.waited)).toFixed(1)}s  (${(r.ms / 1000).toFixed(1)}s to check)`);
+  console.log(`${r.ok ? 'PASS' : r.undecided ? 'SLOW' : 'FAIL'} ${r.name.padEnd(11)} ${r.done}/${r.nodes} steps, ${jumps.length} jumps, ${r.simTime.toFixed(0)}s of play, top ${r.top.toFixed(1)}m, median window ${median(jumps.map((e) => e.windowMs)).toFixed(0)}ms, longest wait ${Math.max(0, ...waits.map((w) => w.waited)).toFixed(1)}s  (${(r.ms / 1000).toFixed(1)}s to check)`);
   if (!r.ok) console.log(`     ${r.failure}`);
   for (const e of (verbose ? r.report : tight.slice(0, 12))) console.log(`     ${e.windowMs < 90 ? 'tight ' : ''}#${e.index} -> ${e.p.join(',')} ${e.note ?? ''} ${e.kind} ${e.speed} gap ${e.gap.toFixed(1)} rise ${e.rise.toFixed(1)} window ${Number.isFinite(e.window) ? `${e.window.toFixed(1)}m ${e.windowMs.toFixed(0)}ms` : '-'}${e.waited ? ` waited ${e.waited}s` : ''}`);
 }

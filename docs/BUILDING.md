@@ -38,7 +38,7 @@ Player: 1.6 m tall, 0.28 m radius. Run 4.6 m/s, sprint 7.2 m/s. Jump apex 1.29 m
 | Beam width | 0.6 m | 0.3 m | 0.2 m |
 
 Hands catch ledges between 0.2 m and 1.62 m above the feet while falling or near the top of a jump. Steps up to 0.34 m are walked over. Slopes up
-to 48 degrees can be walked. A bed with `bounce: 11` throws the player about 4.6 m up; `bounce: 14` about 7.5 m.
+to 48 degrees can be walked (design to 40), and `b.stairs` can be run up at full speed. A bed with `bounce: 11` throws the player about 4.6 m up; `bounce: 14` about 7.5 m.
 
 ## Rules for sections
 

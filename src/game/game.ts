@@ -13,6 +13,7 @@ import { initPhysics, PhysWorld, toLocal, toWorld } from '../sim/physics.ts';
 import { createUi } from '../ui/index.ts';
 import { buildWorld, sectionAt } from '../world/index.ts';
 import type { AtmosphereView, AudioView, CharacterView, NetView, RemotePlayer, Settings, UiActions, UiView } from './contracts.ts';
+import { EndingFlight } from './ending.ts';
 import { Input } from './input.ts';
 import { clearRun, loadRun, parseRun, saveRun, type RunSave } from './save.ts';
 
@@ -48,6 +49,10 @@ export class Game {
   /** Runs before each tick reads the input. Used by the autopilot. */
   beforeTick: (() => void) | null = null;
   ticks = 0;
+
+  /** The flight home after the finish, once it has begun. */
+  flight: EndingFlight | null = null;
+  private flightDelay = 0;
 
   private seconds = 0;
   private best = 0;
@@ -170,6 +175,8 @@ export class Game {
     this.prev = this.state;
     this.seconds = this.best = this.falls = this.lost = this.jumps = this.idle = 0;
     this.finished = false;
+    this.flightDelay = 0;
+    if (this.flight) { this.scene.remove(this.flight.group); this.flight.dispose(); this.flight = null; }
     this.section = ''; this.sections.clear(); this.heard.clear();
     this.input.yaw = this.def.spawn.yaw; this.input.pitch = -0.12;
   }
@@ -233,6 +240,13 @@ export class Game {
 
   private say(text: string | null) { if (text) this.ui.subtitle(text); }
 
+  private startFlight() {
+    const s = this.state, land = this.def.spawn.p;
+    this.flight = new EndingFlight([s.x, s.y, s.z], [land[0], 0, land[2]], this.camera.position);
+    this.scene.add(this.flight.group);
+    this.input.firstPerson = false;
+  }
+
   private tick() {
     this.beforeTick?.();
     const inp = this.input.sample();
@@ -247,6 +261,8 @@ export class Game {
     this.worldTime += dt;
     this.phys.setTime(this.worldTime, this.state, 340);
     this.prev = { ...this.state };
+    if (this.flight) { this.ticks++; return; }
+    if (this.flightDelay > 0 && (this.flightDelay -= TICK) <= 0) { this.startFlight(); return; }
     this.ctrl.step(this.state, inp, Math.max(1e-3, dt));
     this.ticks++;
     this.afterTick(inp.x !== 0 || inp.z !== 0 || inp.jump);
@@ -285,6 +301,7 @@ export class Game {
     const f = this.def.finish;
     if (!this.finished && s.mode === 'ground' && Math.hypot(f.p[0] - s.x, f.p[1] - s.y, f.p[2] - s.z) < f.r) {
       this.finished = true;
+      this.flightDelay = 4;
       clearRun();
       this.net.sendFinished(this.seconds);
       this.say(this.audio.narrate({ t: 'finish', seconds: this.seconds }));
@@ -324,8 +341,9 @@ export class Game {
     const pose = this.ctrl.pose(s, this.input.yaw, this.input.pitch);
     pose.p = [this.pos.x, this.pos.y, this.pos.z];
     pose.yaw = lerpAngle(q.yaw, s.yaw, a);
+    if (this.flight) this.fly(dt, pose);
     this.character.update(dt, pose);
-    this.placeCamera(dt);
+    if (!this.flight || this.freeCamera) this.placeCamera(dt);
     this.placeShadow();
     this.view.update(dt, this.camera.position, this.phys, a);
     this.guide.update(dt, this.camera.position, this.worldTime);
@@ -346,6 +364,22 @@ export class Game {
         ...friends.map((f) => ({ id: f.id, name: f.name, coat: f.coat, height: f.height, me: false, online: f.online, finished: f.finished }))],
     });
     this.atmosphere.render(this.scene, this.camera);
+  }
+
+  /** Follows the kite home, then hands the controls back on the ground. */
+  private fly(dt: number, pose: CharacterPose) {
+    const f = this.flight!, r = f.update(dt), s = this.state;
+    Object.assign(pose, r.pose);
+    this.pos.set(...r.pose.p);
+    s.x = r.pose.p[0]; s.y = r.pose.p[1]; s.z = r.pose.p[2]; s.vx = s.vy = s.vz = 0; s.yaw = r.pose.yaw; s.mover = -1;
+    this.camera.position.copy(r.camera); this.camera.lookAt(r.look);
+    this.camera.fov = this.ui.settings.fov; this.camera.updateProjectionMatrix();
+    this.character.object.visible = true;
+    if (f.done) {
+      this.scene.remove(f.group); f.dispose(); this.flight = null;
+      this.state = newPlayer([s.x, s.y + 0.05, s.z], s.yaw); this.prev = this.state; this.camY = s.y;
+      this.input.yaw = s.yaw; this.input.pitch = -0.05;
+    }
   }
 
   /** Mover-local point to world, using the poses drawn this frame. */
@@ -403,6 +437,7 @@ export class Game {
   /** A soft dark spot straight below the player, so jumps can be judged from the air. */
   private placeShadow() {
     const from = this.pos.y + 0.3;
+    this.phys.focus(this.pos.y);
     const hit = this.phys.world.castRayAndGetNormal(new RAPIER.Ray({ x: this.pos.x, y: from, z: this.pos.z }, { x: 0, y: -1, z: 0 }), 40, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
     const h = hit ? hit.timeOfImpact - 0.3 : 99;
     this.shadow.visible = !!hit && h < 38;

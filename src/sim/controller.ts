@@ -223,6 +223,7 @@ export class Controller {
    */
   step(s: PlayerState, inp: InputState, worldDt: number = TICK): void {
     this.dt = worldDt;
+    this.phys.focus(s.y);
     s.modeTime += TICK;
     s.buffer = Math.max(0, s.buffer - TICK);
     s.coyote = Math.max(0, s.coyote - TICK);

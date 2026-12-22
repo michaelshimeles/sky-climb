@@ -49,8 +49,9 @@ export class Bot {
   failure = '';
   private run: Run | null = null;
   private retries = 0;
-  /** Longest search for one step, in real milliseconds. */
-  solveBudgetMs = 6000;
+  /** Longest search for one step, in simulated ticks. Not real time, so a busy machine gets the same answer as an idle one. */
+  solveBudget = 90_000;
+  private spent = 0;
   private readonly pose = newPose();
 
   constructor(private readonly def: WorldDef, private readonly phys: PhysWorld, private readonly ctrl: Controller, start = 0, private readonly end = def.route.length - 1) {
@@ -167,6 +168,7 @@ export class Bot {
       t = t0 + (k + 1) * TICK;
       if (movers) this.phys.setTime(t, s, 14);
       this.ctrl.step(s, inp);
+      this.spent++;
       if (s.y < floor || s.mode === 'stun') break;
       // Landed, but not where we wanted: give it a moment to walk over, then stop.
       if (run.jumped && s.mode === 'ground' && (!plan.bounce || run.leg === 1) && (settled += TICK) > 1.1) break;
@@ -212,16 +214,29 @@ export class Bot {
     try {
       const cycle = timed ? Math.min(45, Math.max(4, ...[goal.on, next.on, cur.on, s.mover >= 0 ? this.phys.movers[s.mover]!.def.id : undefined]
         .map((id) => (id ? period(this.phys.movers[this.phys.moverIndex.get(id)!]!.def.motion) : 0)))) : 8;
+      const WAIT = 15;
       const waits = [0];
-      if (movers) for (let w = 0.25; w <= cycle; w += 0.25) waits.push(w);
+      if (movers) for (let k = 1; k * WAIT * TICK <= cycle; k++) waits.push(k * WAIT * TICK);
+      this.spent = 0;
+      // Standing still is simulated once and shared by every trial that starts after it.
+      const idle = cloneState(s);
+      let at = t;
       let best: { plan: Plan; window: number } | null = null;
       const edge = this.runway(s, t, Math.min(gap, 14));
       for (const wait of waits) {
-        if (performance.now() - began > this.solveBudgetMs) break;
+        if (this.spent > this.solveBudget) break;
+        if (wait > 0) {
+          this.phys.setTime(at, idle, 14);
+          for (let k = 0; k < WAIT; k++) { at += TICK; this.phys.setTime(at, idle, 14); this.ctrl.step(idle, { ...NONE, yaw: Math.atan2(-(there[0] - idle.x), -(there[2] - idle.z)) }); }
+          if (idle.mode !== 'ground') break;
+          // Skip moments when the target will be out of reach by the time we land.
+          const p = this.nodeAt(next, at + 0.85);
+          if (Math.hypot(p[0] - idle.x, p[2] - idle.z) > edge + 8.5 || p[1] - idle.y > 3) continue;
+        }
         if (next.via !== 'jump') for (const speed of ['run', 'sprint', 'walk'] as const) {
           if (wait > 0 && speed !== 'run') continue;
           const plan: Plan = { kind: 'walk', speed, back: 0, takeoff: 0, wait, bounce };
-          if (this.rollout(s, t, plan, movers) >= 0) return done(plan, Infinity);
+          if (this.rollout(idle, at, { ...plan, wait: 0 }, movers) >= 0) return done(plan, Infinity);
         }
         if (next.via === 'walk') continue;
         for (const back of wait > 0 ? [0] : [0, 1.2, 2.4]) {
@@ -233,7 +248,7 @@ export class Bot {
             const n = Math.ceil((hi - lo) / step);
             // From the brink backwards: the last metre before the edge is where most jumps work.
             for (let k = 0; k <= n; k++) {
-              if (this.rollout(s, t, { kind: 'jump', speed, back, takeoff: hi - k * step, wait, bounce }, movers) >= 0) {
+              if (this.rollout(idle, at, { kind: 'jump', speed, back, takeoff: hi - k * step, wait: 0, bounce }, movers) >= 0) {
                 if (from < 0) { from = k; count = 0; }
                 if (++count > bestCount) { bestCount = count; bestFrom = from; }
               } else { from = -1; if (bestCount > 0) break; }

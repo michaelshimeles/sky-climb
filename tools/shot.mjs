@@ -2,10 +2,12 @@
 //   node tools/shot.mjs <outPrefix> [--only=tintown] [--url=http://localhost:4320] [--size=1280x720] [--quality=medium] view view ...
 // A view is x,y,z:x,y,z (camera : look-at), or p:x,y,z,yawDeg,pitchDeg (player standing there, game camera), or n:<route node index>
 // (player on that route step, looking at the next one). Files are <outPrefix>-0.jpg, -1.jpg, ...
+import os from 'node:os';
 import { chromium } from 'playwright';
+os.setPriority(10); // share the machine
 const args = process.argv.slice(2); const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.split('=').slice(1).join('=') ?? d;
 const [out, ...views] = args.filter((a) => !a.startsWith('--')); const [w, h] = opt('size', '1280x720').split('x').map(Number);
-const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '3' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] });
 const kill = setTimeout(() => { console.error('gave up after 85s'); process.exit(2); }, 85000);
 const p = await b.newPage({ viewport: { width: w, height: h } });
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver/.test(m.text())) console.log(`[${m.type()}]`, m.text().slice(0, 400)); }); p.on('pageerror', (e) => console.log('[pageerror]', e.message));

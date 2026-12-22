@@ -18,6 +18,7 @@ export class Autopilot {
   stop(): void { this.game.beforeTick = null; this.press({ x: 0, z: 0, yaw: this.game.input.yaw, jump: false, sprint: false, walk: false, crouch: false, slow: false }); }
 
   private tick() {
+    if (this.game.finished) { this.bot.finish(); this.stop(); return; }
     // `now` is the world time the last tick ended on, which is what the bot plans from.
     this.press(this.bot.next(this.game.state, this.game.worldTime));
     if (this.bot.status !== 'climbing') this.stop();

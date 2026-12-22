@@ -236,7 +236,7 @@ export class Bot {
           if (idle.mode !== 'ground') break;
           // Skip moments when the target will be out of reach by the time we land.
           const p = this.nodeAt(next, at + 0.85);
-          if (Math.hypot(p[0] - idle.x, p[2] - idle.z) > edge + 8.5 || p[1] - idle.y > 3) continue;
+          if (Math.hypot(p[0] - idle.x, p[2] - idle.z) > edge + 8.5 + (next.tol ?? 0.6) || p[1] - idle.y > 3) continue;
         }
         if (next.via !== 'jump') for (const speed of ['run', 'sprint', 'walk'] as const) {
           if (wait > 0 && speed !== 'run') continue;
@@ -304,6 +304,9 @@ export class Bot {
     }
     return this.policy(this.run, s, t);
   }
+
+  /** Ends the climb because the game says so: the ending starts a little before the last step is reached. */
+  finish(): void { this.status = 'done'; this.run = null; }
 
   private fail(s: PlayerState, why: string) {
     const a = this.def.route[this.index]!, b = this.def.route[this.index + 1]!;

@@ -76,7 +76,8 @@ export class PhysWorld {
     this.world.timestep = TICK;
     this.statics = def.colliders.map((c) => { const [lo, hi] = span(c); return { def: c, lo, hi }; });
     for (const m of def.movers) {
-      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+      // Fixed, not kinematic: we place it ourselves every tick, and Rapier's character controller stalls on kinematic floors.
+      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
       const index = this.movers.length;
       const colliders: RAPIER.Collider[] = [];
       for (const c of m.colliders) {

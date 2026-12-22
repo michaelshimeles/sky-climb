@@ -24,6 +24,8 @@ export interface PlayerState {
   rollArmed: number;
   grabCooldown: number;
   airTime: number;
+  /** The player jumped (or was thrown) rather than ran off an edge. Hands only reach for ledges after a jump or a real drop. */
+  jumped: boolean;
   peakY: number;
   /** Horizontal speed the current jump may keep. */
   airSpeed: number;
@@ -42,7 +44,7 @@ export interface PlayerState {
 export function newPlayer(p: V3, yaw = 0): PlayerState {
   return {
     x: p[0], y: p[1], z: p[2], vx: 0, vy: 0, vz: 0, yaw, mode: 'air', modeTime: 0, crouch: false, mover: -1, surface: 'dirt',
-    coyote: 0, buffer: 0, jumpHeld: false, crouchHeld: false, crouchTap: 9, rollArmed: 0, grabCooldown: 0, airTime: 0, peakY: p[1],
+    coyote: 0, buffer: 0, jumpHeld: false, crouchHeld: false, crouchTap: 9, rollArmed: 0, grabCooldown: 0, airTime: 0, jumped: false, peakY: p[1],
     airSpeed: MOVE.run, stuck: 0, stride: 0, from: [0, 0, 0], edge: [0, 0, 0], to: [0, 0, 0], climbDur: 1, climbHigh: false,
     dirX: 0, dirZ: -1, ghostMover: -1, ghostTime: 0,
   };
@@ -107,10 +109,8 @@ export class Controller {
     col.setTranslation({ x: s.x, y: s.y + half + SKIN, z: s.z });
     if (ground) {
       this.kcc.enableSnapToGround(0.32);
-      this.kcc.enableAutostep(MOVE.step, 0.12, true);
     } else {
       this.kcc.disableSnapToGround();
-      this.kcc.disableAutostep();
     }
     this.kcc.computeColliderMovement(col, { x: dx, y: dy, z: dz }, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.filter);
     const m = this.kcc.computedMovement();
@@ -118,15 +118,50 @@ export class Controller {
     return m;
   }
 
+  /** Walks over a step or along a slope: up, forward, down. Returns false and leaves the player alone when there is nothing to step onto. */
+  private stepUp(s: PlayerState, dx: number, dz: number, better: number): boolean {
+    const w = this.phys.world, flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+    const small = s.crouch || s.mode === 'roll', h = small ? MOVE.crouchHeight : MOVE.height, shape = (small ? this.low : this.tall).shape;
+    const cast = (x: number, y: number, z: number, d: { x: number; y: number; z: number }, max: number) => {
+      const hit = w.castShape({ x, y: y + h / 2 + SKIN, z }, ROT, d, shape, SKIN * 0.5, max, true, flags, undefined, undefined, undefined, this.filter);
+      return hit ? Math.max(0, hit.time_of_impact) : max;
+    };
+    const len = Math.hypot(dx, dz), fx = dx / len, fz = dz / len;
+    const up = cast(s.x, s.y + 0.002, s.z, { x: 0, y: 1, z: 0 }, MOVE.step);
+    if (up < 0.02) return false;
+    const fwd = cast(s.x, s.y + up, s.z, { x: fx, y: 0, z: fz }, len);
+    if (fwd < better + 1e-4) return false;
+    const x = s.x + fx * fwd, z = s.z + fz * fwd;
+    const down = cast(x, s.y + up, z, DOWN, up + 0.3);
+    const old = { x: s.x, y: s.y, z: s.z };
+    s.x = x; s.y = s.y + up - down + SKIN * 0.5; s.z = z;
+    if (s.y - old.y < MOVE.step + 0.01 && this.ground(s, 0.1, fx, fz)) return true;
+    s.x = old.x; s.y = old.y; s.z = old.z;
+    return false;
+  }
+
   /** Looks for something to stand on just below the feet. */
-  private ground(s: PlayerState, reach: number): { mover: number; surface: Surface; bounce: number; belt: V3 | null; gap: number } | null {
-    const up = 0.08;
+  /**
+   * `mx, mz` is the way the player is heading. An edge under the round bottom of the capsule looks like a steep slope; when the player is
+   * moving onto it, what counts is the surface behind the edge.
+   */
+  private ground(s: PlayerState, reach: number, mx = 0, mz = 0): { mover: number; surface: Surface; bounce: number; belt: V3 | null; gap: number } | null {
+    // Start well above the feet, so that feet pressed slightly into the floor still find it.
+    const up = 0.25;
     const hit = this.phys.world.castShape({ x: s.x, y: s.y + MOVE.radius + SKIN + up, z: s.z }, ROT, DOWN, this.foot, 0, reach + up, true,
       RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter);
     if (!hit) return null;
-    // normal1 belongs to the scenery. Take whichever sign faces the player.
-    const ny = Math.abs(hit.normal1.y);
-    if (ny < COS_SLOPE) return null;
+    // Take whichever sign of the normal faces the player.
+    const sign = hit.normal1.y < 0 ? -1 : 1;
+    const nx = hit.normal1.x * sign, ny = hit.normal1.y * sign, nz = hit.normal1.z * sign;
+    if (ny < COS_SLOPE) {
+      const l = Math.hypot(nx, nz) || 1, ex = -nx / l, ez = -nz / l; // from the player toward the edge
+      if (mx * ex + mz * ez < 0.1) return null;
+      const cy = s.y + MOVE.radius + SKIN + up - hit.time_of_impact - ny * MOVE.radius;
+      const d = l * MOVE.radius + 0.03;
+      const top = this.phys.world.castRayAndGetNormal(new RAPIER.Ray({ x: s.x + ex * d, y: cy + 0.1, z: s.z + ez * d }, DOWN), 0.2, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter);
+      if (!top || top.timeOfImpact < 1e-3 || top.normal.y < COS_SLOPE) return null;
+    }
     const info = this.phys.info.get(hit.collider.handle);
     return { mover: info?.mover ?? -1, surface: info?.surface ?? 'stone', bounce: info?.bounce ?? 0, belt: info?.belt ?? null, gap: hit.time_of_impact - up };
   }
@@ -188,6 +223,8 @@ export class Controller {
         if (i === this.ghost) { s.ghostTime = Math.max(s.ghostTime, 0.15); break; }
         const push = -c.distance + 0.004;
         const n = c.normal1;
+        // Pressed into the floor: let the piece pass through instead.
+        if (n.y < -0.5 && s.mode !== 'air') { s.ghostMover = i; s.ghostTime = 0.7; this.ghost = i; break; }
         const x0 = s.x, y0 = s.y, z0 = s.z;
         const old = this.ghost;
         this.ghost = i;
@@ -200,6 +237,29 @@ export class Controller {
     }
   }
 
+  /** Rapier only collides with a floor while a small gap remains under the feet. Something pressing from above can use it up; put it back. */
+  private keepGap(s: PlayerState, gap: number) { if (gap < SKIN + 0.002) s.y += SKIN + 0.004 - gap; }
+
+  /** Lifts the player out of solid scenery they overlap. Normally that never happens, so it only runs when a move went nowhere. */
+  private recover(s: PlayerState) {
+    const small = s.crouch || s.mode === 'roll';
+    const h = small ? MOVE.crouchHeight : MOVE.height;
+    const shape = (small ? this.low : this.tall).shape;
+    for (let pass = 0; pass < 3; pass++) {
+      const hits: RAPIER.Collider[] = [];
+      this.phys.world.intersectionsWithShape({ x: s.x, y: s.y + h / 2 + SKIN, z: s.z }, ROT, shape, (c) => { hits.push(c); return true; }, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter);
+      let moved = false;
+      for (const col of hits) {
+        const c = col.contactShape(shape, { x: s.x, y: s.y + h / 2 + SKIN, z: s.z }, ROT, 0);
+        if (!c || c.distance > -0.002) continue;
+        const d = Math.min(0.3, -c.distance + 0.002);
+        s.x += c.normal1.x * d; s.y += c.normal1.y * d; s.z += c.normal1.z * d;
+        moved = true;
+      }
+      if (!moved) return;
+    }
+  }
+
   private leaveGround(s: PlayerState) {
     // Keep the speed of whatever we stood on.
     if (s.mover >= 0) {
@@ -209,6 +269,7 @@ export class Controller {
     }
     s.airSpeed = Math.max(MOVE.run, Math.hypot(s.vx, s.vz));
     s.mover = -1;
+    s.jumped = false;
     s.peakY = s.y;
     s.airTime = 0;
     this.setMode(s, 'air');
@@ -313,17 +374,30 @@ export class Controller {
       return;
     }
 
-    const g0 = this.ground(s, 0.1);
+    const g0 = this.ground(s, 0.1, wx, wz);
+    if (g0) this.keepGap(s, g0.gap);
     let bx = 0, bz = 0;
     if (g0?.belt) { bx = g0.belt[0]; bz = g0.belt[2]; }
     const x0 = s.x, y0 = s.y, z0 = s.z;
-    this.move(s, (s.vx + bx) * TICK, -0.02, (s.vz + bz) * TICK, true);
+    // No downward push here: snapping keeps the feet down, and pressing into the floor makes Rapier drop whole ticks of movement.
+    const dx = (s.vx + bx) * TICK, dz = (s.vz + bz) * TICK, want = Math.hypot(dx, dz);
+    this.move(s, dx, 0, dz, true);
+    if (want > 1e-4) {
+      const got = ((s.x - x0) * dx + (s.z - z0) * dz) / want;
+      if (got < want * 0.98) {
+        const at = { x: s.x, y: s.y, z: s.z };
+        s.x = x0; s.y = y0; s.z = z0;
+        if (!this.stepUp(s, dx, dz, got)) { s.x = at.x; s.y = at.y; s.z = at.z; }
+      }
+    }
     const mx = (s.x - x0) / TICK - bx, mz = (s.z - z0) / TICK - bz;
-    // Running into a wall costs the speed that went into it. Climbing a slope or a step also shortens the move, but that is not a wall.
+    if (wish > 0.05 && speed > 0 && Math.abs(s.x - x0) + Math.abs(s.z - z0) < 0.002) this.recover(s);
+    // Running into a wall costs the speed that went into it.
     if (s.y - y0 < 0.004 && Math.hypot(mx, mz) < Math.hypot(s.vx, s.vz) * 0.8) { s.vx = approach(s.vx, mx, 60 * TICK); s.vz = approach(s.vz, mz, 60 * TICK); }
 
-    const g = this.ground(s, 0.14);
+    const g = this.ground(s, 0.14, wx, wz);
     if (g) {
+      this.keepGap(s, g.gap);
       s.mover = g.mover; s.surface = g.surface; s.coyote = MOVE.coyote; s.vy = 0; s.peakY = s.y; s.airTime = 0;
       const sp = Math.hypot(s.vx, s.vz);
       s.stride += sp * TICK;
@@ -346,6 +420,7 @@ export class Controller {
     const vy = s.vy;
     if (s.mode !== 'air') this.leaveGround(s);
     s.vy = Math.max(vy, s.vy);
+    s.jumped = true;
     s.grabCooldown = 0;
     this.events.push({ t: 'jump', sprint });
   }
@@ -371,7 +446,7 @@ export class Controller {
     }
     s.vy = Math.max(-MOVE.terminal, s.vy - (s.vy > 0 ? MOVE.gravityUp : MOVE.gravityDown) * TICK);
 
-    if (wish > 0.3 && s.grabCooldown === 0 && s.vy > -17 && this.tryGrab(s, wx, wz)) return;
+    if (wish > 0.3 && s.grabCooldown === 0 && (s.jumped || s.airTime > 0.4) && s.vy > -17 && this.tryGrab(s, wx, wz)) return;
 
     const dx = s.vx * TICK, dy = s.vy * TICK, dz = s.vz * TICK;
     const fallSpeed = -s.vy;
@@ -383,10 +458,11 @@ export class Controller {
 
     // Wedged between steep faces: after a moment treat it as footing so the player can always jump out.
     if (Math.abs(m.x) + Math.abs(m.y) + Math.abs(m.z) < 0.004 && s.airTime > 0.1) s.stuck += TICK; else s.stuck = 0;
+    if (s.stuck > 0.1) this.recover(s);
     const wedged = s.stuck > 0.2;
 
     if (fallSpeed > -0.5 && s.airTime > 0.05) {
-      const g = this.ground(s, 0.04);
+      const g = this.ground(s, 0.04, wx, wz);
       if (g || wedged) this.land(s, Math.max(0, fallSpeed), g);
     }
   }
@@ -395,8 +471,9 @@ export class Controller {
     const fell = Math.max(0, s.peakY - s.y);
     s.stuck = 0;
     s.surface = g?.surface ?? 'stone';
+    if (g) this.keepGap(s, g.gap);
     if (g?.bounce && !s.crouchHeld) {
-      s.vy = g.bounce; s.peakY = s.y; s.airTime = 0; s.coyote = 0;
+      s.vy = g.bounce; s.jumped = true; s.peakY = s.y; s.airTime = 0; s.coyote = 0;
       s.airSpeed = Math.max(MOVE.run, Math.hypot(s.vx, s.vz));
       this.events.push({ t: 'bounce', speed: g.bounce });
       return;

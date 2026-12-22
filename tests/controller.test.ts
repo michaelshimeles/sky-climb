@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MOVE, REACH, TICK } from '../src/shared/constants.ts';
-import type { InputState, SimEvent, V3, WorldDef } from '../src/shared/types.ts';
+import type { InputState, Motion, SimEvent, V3, WorldDef } from '../src/shared/types.ts';
 import { Controller, newPlayer, type PlayerState } from '../src/sim/controller.ts';
-import { initPhysics, PhysWorld } from '../src/sim/physics.ts';
+import { initPhysics, PhysWorld, toLocal } from '../src/sim/physics.ts';
 import { Builder } from '../src/world/builder.ts';
 
 const IDLE: InputState = { x: 0, z: 0, yaw: 0, jump: false, sprint: false, walk: false, crouch: false, slow: false };
@@ -96,6 +96,13 @@ describe('slopes and walls', () => {
     expect(Math.hypot(s.vx, s.vz)).toBeLessThan(2);
     expect(s.z).toBeGreaterThan(-5.5);
   });
+  it.each([20, 40])('stays on its feet running down a %s degree slope', (deg) => {
+    const a = (deg * Math.PI) / 180, len = 10, h = Math.sin(a) * len;
+    const g = gym((b) => { floor(b); b.slab([0, h, 2], [4, 0.4, 4], 'concrete'); b.plank([0, h, 0], [0, 0, -Math.cos(a) * len], 4, 0.4, 'concrete'); });
+    const s = g.spawn([0, h + 0.1, 2]); let air = 0;
+    g.run(s, (p) => { if (p.mode === 'air') air++; return FWD; }, 220, (p) => p.z < -Math.cos(a) * len);
+    expect(s.y).toBeLessThan(0.3); expect(air).toBeLessThan(3);
+  });
   it('runs up stairs without stopping', () => {
     const g = gym((b) => { floor(b); b.stairs([0, 0, -2], [0, 4, -8], 3, 'concrete'); b.slab([0, 4, -10], [3, 0.4, 4], 'concrete'); });
     const s = g.spawn([0, 0.1, 0]); g.run(s, FWD, 200, (p) => p.y > 3.9);
@@ -119,6 +126,15 @@ describe('ledges', () => {
     expect(s.y).toBeCloseTo(2.2, 1);
     g.run(s, IDLE, 60);
     expect(s.y).toBeCloseTo(2.2, 1);
+  });
+  it('needs a jump to cross a gap to a higher ledge', () => {
+    const cross = (jump: boolean) => {
+      const g = gym((b) => { b.slab([0, 0, 0], [3, 1, 8], 'concrete'); b.slab([0, 1, -8], [3, 0.4, 4], 'concrete'); });
+      const s = g.spawn([0, 0.1, 2]);
+      g.run(s, (p) => ({ ...FWD, jump: jump && p.z < -3.6 }), 200, (p) => p.y < -4 || (p.mode === 'ground' && p.y > 0.8));
+      return s.y > 0.8;
+    };
+    expect(cross(false)).toBe(false); expect(cross(true)).toBe(true);
   });
   it('hangs when forward is released, and drops on request', () => {
     const g = gym((b) => { floor(b); b.box([0, 1.2, -4], [4, 2.4, 4], 'concrete'); });
@@ -169,10 +185,24 @@ describe('moving pieces', () => {
     expect(Math.hypot(c.x - 20, c.z)).toBeGreaterThan(2.2);
     expect(Math.hypot(c.x - 20, c.z)).toBeLessThan(2.8);
   });
+  it.each([
+    ['standing still', { k: 'bob', amp: [0, 0, 0], period: 5 }],
+    ['sliding', { k: 'path', pts: [[0, 0, 0], [6, 0, 0]], period: 12 }],
+    ['bobbing', { k: 'bob', amp: [0, 1, 0], period: 6 }],
+    ['turning', { k: 'spin', axis: [0, 1, 0], period: 60 }],
+  ] as [string, Motion][])('lets the player run at full speed on a piece that is %s', (_, motion) => {
+    const g = gym((b) => { b.mover('deck', [0, 0, 0], motion, () => b.slab([0, 0, 0], [40, 0.4, 40], 'plate')); });
+    const s = g.spawn([0, 0.1, 8]), m = g.phys.movers[0]!;
+    g.run(s, FWD, 20);
+    let last = toLocal(m, s.x, s.y, s.z), slow = 0;
+    g.run(s, (p) => { const l = toLocal(m, p.x, p.y, p.z); if (Math.hypot(l[0] - last[0], l[2] - last[2]) / TICK < MOVE.run * 0.95) slow++; last = l; return FWD; }, 90);
+    expect(slow, 'ticks that lost speed').toBeLessThan(2); // the first reading has nothing to compare with
+  });
   it('does not trap a player under a descending block', () => {
     const g = gym((b) => { floor(b); b.mover('press', [0, 4, 0], { k: 'path', pts: [[0, 0, 0], [0, -3.4, 0]], period: 4 }, () => b.box([0, 0, 0], [3, 1, 3], 'concrete')); });
-    const s = g.spawn([0, 0.1, 0]);
-    g.run(s, (_, k) => (k > 400 ? FWD : IDLE), 700);
+    const s = g.spawn([0, 0.1, 0]); let low = 0;
+    g.run(s, (p, k) => { low = Math.min(low, p.y); return k > 400 ? FWD : IDLE; }, 700);
+    expect(low, 'pressed into the floor').toBeGreaterThan(-0.03);
     expect(Number.isFinite(s.y)).toBe(true);
     expect(Math.hypot(s.x, s.z)).toBeGreaterThan(3);
     expect(s.y).toBeGreaterThan(-0.2);

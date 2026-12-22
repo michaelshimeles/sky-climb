@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sky Climb interface gallery</title>
+<!-- Every screen of the interface over a painted stand-in for the game. Development only, not part of the build.
+     /dev/ui.html              all screens side by side
+     /dev/ui.html?s=main&bg=bright   one screen, live. bg is bright, dark or busy -->
+<style>
+html,body{margin:0;height:100%;background:#17151c}
+body.one{overflow:hidden}#bg{position:fixed;inset:0;width:100%;height:100%}#ui{position:fixed;inset:0;pointer-events:none}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:18px;padding:18px}
+figure{margin:0;color:#f2e7d0;font:15px system-ui}figure a{color:inherit}figure div{aspect-ratio:16/9;overflow:hidden;position:relative;background:#000;margin-top:6px}
+iframe{border:0;width:1280px;height:720px;transform-origin:0 0;position:absolute;inset:0;pointer-events:none}
+</style>
+</head>
+<body>
+<script type="module">
+const SCREENS = ['loading', 'main', 'main-resume', 'main-problem', 'over', 'friends', 'friends-problem', 'join', 'join-run', 'invite', 'pause', 'pause-room', 'settings', 'controls', 'quit', 'restart', 'touch', 'error',
+  'play', 'play-room', 'play-crowd', 'arrive', 'fell', 'fell-far', 'slow', 'hint', 'offline', 'ending'];
+const q = new URLSearchParams(location.search), s = q.get('s');
+if (!s) {
+  const m = document.createElement('main');
+  SCREENS.forEach((n, i) => { const url = `/dev/ui.html?s=${n}&bg=${['bright', 'dark', 'busy'][i % 3]}`; const f = document.createElement('figure'); f.innerHTML = `<a href="${url}">${n}</a><div><iframe loading="lazy" src="${url}"></iframe></div>`; m.append(f); });
+  document.body.append(m);
+  const fit = () => m.querySelectorAll('div').forEach((d) => { d.firstElementChild.style.transform = `scale(${d.clientWidth / 1280})`; });
+  fit(); addEventListener('resize', fit);
+} else {
+  document.body.className = 'one';
+  document.body.innerHTML = '<canvas id="bg"></canvas><div id="ui"></div>';
+  paint(document.querySelector('#bg'), q.get('bg') ?? 'busy');
+  // Nothing here may touch the settings or the saved climb of the real game on the same address.
+  const mem = new Map([['skyclimb.settings', JSON.stringify({ name: q.get('name') ?? 'Marlow', coat: +(q.get('coat') ?? 0) })], ['skyclimb.taught', '1']]);
+  Object.defineProperty(window, 'localStorage', { value: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) } });
+  const plant = (room, y = 342) => mem.set('skyclimb.run', JSON.stringify({ state: { x: 0, y, z: 0 }, seconds: 2467, savedAt: Date.now(), room }));
+  if (s === 'hint') mem.delete('skyclimb.taught'); else history.replaceState(null, '', `${location.pathname}?${q}&autostart`);
+  const { createUi } = await import('/src/ui/index.ts');
+  const later = (ms) => new Promise((r) => setTimeout(r, ms));
+  const log = (...a) => console.log('[act]', ...a);
+  let playing = false, room = null, t0 = performance.now();
+  const f = { height: 342.4, best: 388.1, seconds: 2467, section: 'freight', slow: false, net: 'online', room: null, players: [] };
+  const act = {
+    solo() { log('solo'); ui.hideMenu(); start(); }, async createRoom() { log('createRoom'); await later(500); if (s === 'friends-problem') throw new Error('The server is not answering. Try again in a moment, or climb alone.'); room = 'plum-fox-42'; ui.hideMenu(); start(); return room; },
+    async joinRoom(c) { log('joinRoom', c); await later(500); if (c.includes('full')) throw new Error('That room is full. 16 people are already falling off it.'); if (s === 'main-problem') throw new Error(`Room ${c} could not be reached.`); room = c; ui.hideMenu(); start(); },
+    resume() { log('resume'); ui.hidePause(); }, quit() { log('quit'); mem.delete('skyclimb.run'); playing = false; ui.hidePause(); ui.showMenu({ resume: null, room: null }); }, restart() { log('restart'); ui.hidePause(); f.height = f.best = f.seconds = 0; start(); },
+    settings(v) { log('settings', JSON.stringify(v)); }, sound() {},
+  };
+  const ui = createUi(document.querySelector('#ui'), act);
+  window.ui = ui; window.frameData = f;
+  addEventListener('keydown', (e) => { if (e.code === 'KeyP' && playing && !document.querySelector('#ui').dataset.page) ui.showPause({ room }); });
+  const start = () => { playing = true; };
+  const crowd = [['a', 'Ana', 2, 511], ['b', 'Bo', 5, 343], ['c', '<b>Tim</b> & "Co"', 6, 339], ['d', 'Žofie z Olomouce 77x', 3, 96], ['e', 'Kenji 健二', 4, 12]];
+  const many = Array.from({ length: 15 }, (_, i) => [`m${i}`, ['Ana', 'Bo', 'Wilhelmina the 3rd', 'Kit', 'Oskar', 'Priya', 'Dov', 'June', 'Matteo', 'Ines', 'Ravi', 'Lou', 'Fern', 'Hal', 'Sunniva'][i], i % 8, [3, 5, 8, 14, 22, 24, 41, 66, 90, 120, 340, 350, 610, 940, 1000][i]]);
+  const run = (now) => {
+    requestAnimationFrame(run);
+    if (!playing) return;
+    const t = (now - t0) / 1000;
+    if (!q.has('still')) f.seconds += 1 / 60;
+    const others = s === 'play-room' || s === 'offline' ? crowd : s === 'play-crowd' ? many : [];
+    if (others.length) f.room = room = 'plum-fox-42';
+    f.players = [{ id: 'me', name: ui.settings.name || 'You', coat: ui.settings.coat, height: f.height, me: true, online: true, finished: false },
+      ...others.map(([id, name, coat, height], i) => ({ id, name, coat, height: Math.min(1000, height + Math.sin(t * 0.7 + i) * 4), me: false, online: id !== 'd', finished: height >= 1000 }))];
+    ui.hud(f);
+  };
+  requestAnimationFrame(run);
+  const play = (more) => { ui.hideMenu(); start(); more?.(); };
+  const press = (text) => [...document.querySelectorAll('#ui [data-nav]')].find((b) => b.textContent.startsWith(text))?.click();
+  const menu = (resume = null, r = null) => ui.showMenu({ resume, room: r });
+  const R = { height: 342, seconds: 2467 };
+  ({
+    loading: () => ui.loading(+(q.get('p') ?? 0.55), 'Tying it all together'),
+    main: () => menu(), 'main-resume': () => { plant(null); menu(R); }, 'main-problem': () => { plant('plum-fox-42'); menu(R, 'plum-fox-42'); press('Carry on'); },
+    over: () => { plant(null); menu(R); press('Start from'); },
+    friends: () => { menu(); press('Climb with'); }, 'friends-problem': () => { menu(); press('Climb with'); press('Make a room'); },
+    join: () => menu(null, 'plum-fox-42'), 'join-run': () => { plant(null); menu(R, 'plum-fox-42'); },
+    invite: () => { menu(); press('Climb with'); press('Make a room'); },
+    pause: () => play(() => ui.showPause({ room: null })), 'pause-room': () => { room = 'plum-fox-42'; play(() => ui.showPause({ room })); },
+    settings: () => { menu(); press('Settings'); }, controls: () => { menu(); press('Controls'); },
+    quit: () => play(() => { requestAnimationFrame(() => requestAnimationFrame(() => { ui.showPause({ room: null }); press('Quit'); })); }), restart: () => play(() => { requestAnimationFrame(() => requestAnimationFrame(() => { ui.showPause({ room: null }); press('Restart'); })); }),
+    touch: () => { const mm = window.matchMedia.bind(window); window.matchMedia = (m) => (/coarse/.test(m) ? { matches: true } : /any-(pointer|hover)/.test(m) ? { matches: false } : mm(m)); menu(); },
+    error: () => ui.error('The sky failed to load. Refresh to try again.'),
+    play: () => play(() => ui.subtitle('Somebody left a bathtub up here. Good drainage, at least.', 60)), 'play-room': () => play(() => { ui.toast('Ana joined the climb'); ui.toast('<img src=x onerror=alert(1)> lost connection. Their place is kept'); }), 'play-crowd': () => play(),
+    arrive: () => play(() => ui.sectionTitle('The Waterworks', 95)), fell: () => play(() => ui.fell(23)), 'fell-far': () => play(() => { ui.fell(312); ui.subtitle('That is also a way to see the Waterworks.', 60); }),
+    slow: () => play(() => { f.slow = true; }), hint: () => { f.height = f.best = 2; f.seconds = 9; play(); Object.defineProperty(document, 'pointerLockElement', { get: () => (at ? null : document.body) }); let at = false; },
+    offline: () => play(() => { f.net = 'reconnecting'; }), ending: () => play(() => { f.height = 1000; ui.ending({ seconds: 15129, falls: 214, lost: 8420, jumps: 3310 }); }),
+  })[s]?.();
+  window.ready = true;
+}
+
+/** Stand-in pictures: pale noon, night with lights, and a busy middle. */
+function paint(c, kind) {
+  const w = (c.width = innerWidth), h = (c.height = innerHeight), g = c.getContext('2d');
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const sky = { bright: ['#dfeefb', '#ffffff', '#fff6e2'], dark: ['#05060d', '#12142a', '#2a2140'], busy: ['#5f8fc0', '#a9c4d8', '#e6d3ae'] }[kind];
+  const grd = g.createLinearGradient(0, 0, 0, h); sky.forEach((k, i) => grd.addColorStop(i / 2, k)); g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  const cols = { bright: ['#f4efe6', '#e9d9b8', '#cfe0e6', '#ffffff', '#f0c987'], dark: ['#1b1d33', '#0d0e18', '#28243f', '#3a2c4d', '#101322'], busy: ['#b5563c', '#3f6f78', '#e0b04a', '#7b8a4a', '#4a3b45', '#d9cdb8'] }[kind];
+  for (let i = 0; i < 150; i++) {
+    const y = h - (i / 150) * h * 1.1, bw = w * (0.03 + rnd() * 0.11), bh = h * (0.02 + rnd() * 0.1), x = w * 0.55 + (rnd() - 0.5) * w * 0.7;
+    g.save(); g.translate(x, y); g.rotate((rnd() - 0.5) * 0.25); g.fillStyle = cols[Math.floor(rnd() * cols.length)]; g.fillRect(-bw / 2, -bh / 2, bw, bh); g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(-bw / 2, bh / 4, bw, bh / 4);
+    if (kind === 'dark' && rnd() > 0.5) { g.fillStyle = ['#ffd27a', '#ff8f5e', '#9fd6ff'][Math.floor(rnd() * 3)]; for (let k = 0; k < 4; k++) g.fillRect(-bw / 2 + (k + 0.5) * bw / 5, -4, 5, 7); }
+    g.restore();
+  }
+}
+</script>
+</body>
+</html>

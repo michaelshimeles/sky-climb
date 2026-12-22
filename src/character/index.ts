@@ -1,12 +1,36 @@
 import * as THREE from 'three';
 import { COATS, type CharacterView } from '../game/contracts.ts';
-/** Stand-in until the real character lands. */
+import type { CharacterPose } from '../shared/types.ts';
+import { Animator } from './animator.ts';
+import { heroGeometry } from './geometry.ts';
+import { heroMaterial } from './material.ts';
+import { heroMesh, writeSkin } from './skin.ts';
+
+let made = 0;
+
+/** The courier. One draw call per player; the mesh is shared, the skeleton and the coat colour are not. */
 export function createCharacter(coat: number): CharacterView {
   const object = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.9, 6, 16), new THREE.MeshStandardMaterial({ color: COATS[coat % COATS.length]!.color, roughness: 0.6 }));
-  body.position.y = 0.78; body.castShadow = true; object.add(body);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.25, 8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff }));
-  nose.position.set(0, 1.25, -0.3); object.add(nose);
-  return { object, update(_dt, p) { object.position.set(...p.p); object.rotation.y = p.yaw; body.scale.y = p.crouch ? 0.65 : 1; }, setFirstPerson(on) { body.visible = nose.visible = !on; },
-    setCoat(c) { (body.material as THREE.MeshStandardMaterial).color.set(COATS[c % COATS.length]!.color); }, dispose() { body.geometry.dispose(); nose.geometry.dispose(); } };
+  object.name = 'courier';
+  const color = (i: number) => COATS[((i % COATS.length) + COATS.length) % COATS.length]!.color;
+  const material = heroMaterial(color(coat));
+  const mesh = heroMesh(heroGeometry(), material);
+  object.add(mesh);
+  const anim = new Animator(made++);
+  return {
+    object,
+    update(dt: number, pose: CharacterPose) {
+      anim.update(dt, pose);
+      object.position.set(...pose.p);
+      object.rotation.set(0, anim.yaw, 0);
+      writeSkin(mesh, anim.joints);
+    },
+    setFirstPerson(on: boolean) {
+      // Not drawn, but still in the shadow map.
+      if (material.colorWrite !== on) return;
+      material.colorWrite = material.depthWrite = !on;
+    },
+    setCoat(c: number) { material.coat.set(color(c)); },
+    dispose() { mesh.skeleton.dispose(); material.dispose(); },
+  };
 }

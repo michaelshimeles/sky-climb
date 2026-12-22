@@ -11,7 +11,7 @@ for (let i = 0; i < qs.length; i++) {
   p.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await p.goto(`http://localhost:4320/dev/character.html?${qs[i]}`);
   await p.waitForFunction(() => window.ready === true, null, { timeout: 40000 });
-  await p.screenshot({ path: `${out}-${i}.jpg`, type: 'jpeg', quality: 88 });
+  await p.waitForTimeout(p.url().includes('rate=') ? 4000 : 0); await p.screenshot({ path: `${out}-${i}.jpg`, type: 'jpeg', quality: 88 });
   console.log(`${out}-${i}.jpg`, await p.evaluate(() => window.report ?? ''));
   await p.close();
 }

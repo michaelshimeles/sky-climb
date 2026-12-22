@@ -75,6 +75,12 @@ const at = (rows, key, x, pick) => {
   const a = rows[i - 1], b = rows[i], f = Math.min(1, Math.max(0, (x - a[key]) / (b[key] - a[key] || 1))), p = pick(a), q = pick(b);
   return Array.isArray(p) ? p.map((v, k) => v + (q[k] - v) * f) : p + (q - p) * f;
 };
+/** Waits for a steady picture, after loading or a screenshot: 30 frames in under a second. */
+const calm = (c) => c.page.evaluate(() => new Promise((done) => {
+  const end = performance.now() + 20_000, t = [];
+  const step = () => { const now = performance.now(); t.push(now); if (now > end || (t.length > 30 && now - t.at(-31) < 1000)) done(); else requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}));
 const where = (c) => c.page.evaluate(() => ({ y: window.sky.game.state.y, room: window.sky.game.net.worldTime(), status: window.sky.game.net.status, seconds: window.sky.game.seconds }));
 const shot = async (c, n) => {
   if (!shots) return;
@@ -96,7 +102,7 @@ try {
   const start = await ana.page.evaluate(() => { const p = window.sky.game.def.spawn.p; return [p[0], p[1], p[2]]; });
   await ana.page.evaluate((p) => window.sky.put([p[0] - 1.2, p[1] + 0.1, p[2]], 0), start);
   await ben.page.evaluate((p) => window.sky.put([p[0] + 1.2, p[1] + 0.1, p[2] + 3], 0), start);
-  await ana.page.waitForTimeout(1200);
+  await ana.page.waitForTimeout(1200); await Promise.all([ana, ben].map(calm));
   for (const [mover, watcher, key] of [[ana, ben, 'KeyS'], [ben, ana, 'KeyW']]) {
     await mover.page.keyboard.down(key);
     const [own, seen] = await Promise.all([record(mover, 1400, []), record(watcher, 1400, [])]);
@@ -122,7 +128,9 @@ try {
   for (const m of pieces.slice(0, 4)) {
     // Pieces are only moved near the player, so both go there. They float: gravity would take them away.
     for (const c of [ana, ben]) await c.page.evaluate((p) => { const s = window.sky; clearInterval(window.hover); s.put(p); window.hover = setInterval(() => s.put(p), 200); }, [m.p[0], m.p[1] + 9, m.p[2] + (c === ana ? 0 : 2)]);
-    await ana.page.waitForTimeout(700);
+    // The world catches up with the room clock bit by bit after a hitch, such as a screenshot.
+    const inStep = (c) => c.page.waitForFunction(() => Math.abs(window.sky.game.net.worldTime() - window.sky.game.phys.time) < 0.03, null, { timeout: 10_000 }).catch(() => {});
+    await ana.page.waitForTimeout(500); await Promise.all([ana, ben].map(calm)); await Promise.all([ana, ben].map(inStep));
     const [a, b] = await Promise.all([record(ana, 1800, [m.id]), record(ben, 1800, [m.id])]);
     const pose = (t) => { const o = moverPose(m.p, m.q, m.motion, t, newPose()); return [...o.p.toArray(), ...o.q.toArray()]; };
     const apart = (x, y) => dist(x, y) + Math.min(Math.hypot(...[3, 4, 5, 6].map((k) => x[k] - y[k])), Math.hypot(...[3, 4, 5, 6].map((k) => x[k] + y[k])));
@@ -181,16 +189,15 @@ try {
   const high = await ben.page.evaluate(() => { const s = window.sky, r = s.game.def.route; let n = Math.floor(r.length * 0.5); while (n > 0 && r[n].on) n--; const p = r[n].p; s.put([p[0], p[1] + 0.05, p[2]]); return p; });
   await ben.page.waitForTimeout(1500);
   const before = await where(ben), anaOff = await ana.page.evaluate(() => window.sky.game.net.worldTime() - (performance.timeOrigin + performance.now()) / 1000);
-  await ben.context.setOffline(true); down = true; for (const s of socks) s.destroy();
+  const cutAt = Date.now(); down = true; for (const s of socks) s.destroy(); await ben.context.setOffline(true);
   const seenAway = await ana.page.waitForFunction(() => window.sky.game.net.remotes(() => null)[0]?.online === false, null, { timeout: 15_000 }).then(() => true, () => false);
   await shot(ana, 'ben-away');
-  const lost = record(ben, away * 1000, []); await lost;
-  const line2 = (await lost).map((r) => r.status).filter((x, i, l) => x !== l[i - 1]);
-  console.log('status', line2.join(' > '), 'socks', socks.size);
+  await ben.page.waitForFunction(() => window.sky.game.net.status === 'reconnecting', null, { timeout: 12_000 });
+  const noticed = Date.now() - cutAt, rows = await record(ben, away * 1000, []);
   const during = await where(ben), kept = await ana.page.evaluate(() => window.sky.game.net.remotes((id, l) => window.sky.game.moverPoint(id, l))[0]?.height ?? -1);
   check('a dropped friend is shown as away in place', seenAway && Math.abs(kept - before.y) < 0.5, `Ben at ${before.y.toFixed(2)} m, Ana still shows him at ${kept.toFixed(2)} m`);
-  const rows = await lost, steps = rows.slice(1).map((r, i) => (r.room - rows[i].room) - (r.wall - rows[i].wall));
-  check('the game goes on without a line', during.status === 'reconnecting' && during.seconds - before.seconds > away * 0.5 && rows.every((r, i) => !i || r.room >= rows[i - 1].room), `status ${during.status}; room clock ran ${(during.room - before.room).toFixed(2)} s, never back, largest step off real time ${(Math.max(...steps.map(Math.abs)) * 1000).toFixed(1)} ms`);
+  const steps = rows.slice(1).map((r, i) => (r.room - rows[i].room) - (r.wall - rows[i].wall));
+  check('the game goes on without a line', during.status === 'reconnecting' && during.seconds - before.seconds > away * 0.5 && rows.every((r, i) => !i || r.room >= rows[i - 1].room), `noticed within ${(noticed / 1000).toFixed(1)} s, then ${during.status}; room clock ran ${(during.room - before.room).toFixed(2)} s, never back, largest step off real time ${(Math.max(...steps.map(Math.abs)) * 1000).toFixed(1)} ms`);
   const t0 = Date.now();
   down = false; await ben.context.setOffline(false);
   await ben.page.waitForFunction(() => window.sky.game.net.status === 'online', null, { timeout: 20_000 });

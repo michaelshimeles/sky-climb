@@ -19,10 +19,10 @@ from scipy.signal import butter, fftconvolve, lfilter, resample_poly, sosfilt
 
 WORK = os.environ.get('SKY_AUDIO_WORK', '/tmp/skyaudio')
 VOICE = {'bm_george': 0.6, 'bm_fable': 0.4}  # one old storyteller made of two
-SPEED = 0.88
+SPEED = 0.83
 SR = 24000
 LUFS = -18.0
-PEAK = 10 ** (-1.5 / 20)
+PEAK = 10 ** (-2.2 / 20)
 KBPS = 48
 
 opt = lambda k, d=None: next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith(f'--{k}=')), d)
@@ -72,7 +72,7 @@ def pace(x):
         if a <= start or b >= end or b - a < 0.2 * SR:
             continue
         mid = (a + b) // 2
-        out += [x[at:mid], np.zeros(int(min(0.3, 0.12 + 0.3 * (b - a) / SR) * SR))]
+        out += [x[at:mid], np.zeros(int(min(0.42, 0.1 + 0.6 * (b - a) / SR) * SR))]
         at = mid
     out.append(x[at:end])
     y = np.concatenate(out)
@@ -134,8 +134,10 @@ def finish(x):
     x = peaking(x, 3000, 3.0, 0.7)
     x = compress(x / np.abs(x).max() * 0.5)
     x = room(x)
+    x = x[: quiet_runs(x, -38)[-1][0] + int(0.35 * SR)] if quiet_runs(x, -38) and quiet_runs(x, -38)[-1][1] >= len(x) - 1 else x
+    x[-1200:] *= np.linspace(1, 0, 1200)
     meter = pyloudnorm.Meter(SR)
-    for _ in range(3):
+    for _ in range(6):
         x = limit(x * 10 ** ((LUFS - meter.integrated_loudness(x)) / 20))
     return x
 
@@ -150,14 +152,14 @@ def mp3(x):
 os.makedirs('public/audio/voice', exist_ok=True)
 index = 'src/audio/voice.json'
 have = json.load(open(index)) if os.path.exists(index) else {}
+ids = [l['id'] for l in lines]
 for i, line in enumerate(wanted):
     x = finish(speak(line))
     data = mp3(x)
     open(f"public/audio/voice/{line['id']}.mp3", 'wb').write(data)
     have[line['id']] = round(len(x) / SR, 2)
+    json.dump({k: have[k] for k in ids if k in have}, open(index, 'w'), indent=0)  # every time, so that a stopped run stays consistent
     print(f"{i + 1}/{len(wanted)} {line['id']:20s} {len(x) / SR:5.2f}s {len(data) / 1024:5.1f} kB", flush=True)
-ids = [l['id'] for l in lines]
-json.dump({k: have[k] for k in ids if k in have}, open(index, 'w'), indent=0)
 for f in os.listdir('public/audio/voice'):
     if f[:-4] not in ids:
         os.remove(f'public/audio/voice/{f}')

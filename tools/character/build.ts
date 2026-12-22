@@ -63,7 +63,7 @@ const torsoAt = (x: number, y: number, z: number, outside: boolean) => {
   const k = 1 + flute / 0.2;
   let d = ellipse2(x, z - 0.008, rx(y) * k, rz(y) * k) / (1 + 0.12 * f);
   // Pleat down the middle of the back.
-  if (z > 0 && outside) d += 0.02 * Math.exp(-((x / 0.013) ** 2)) * smooth(0.7, 0.56, y);
+  if (z > 0) d += (outside ? 0.0115 : 0.0095) * Math.exp(-((x / 0.02) ** 2)) * smooth(0.7, 0.52, y);
   // Soft creases where the coat is gathered.
   d += 0.0032 * Math.sin(y * 105 + 2.2 * Math.sin(a * 2 + 0.5)) * smooth(0.68, 0.75, y) * smooth(0.87, 0.79, y);
   return smax(d, y - 1.17, 0.03);
@@ -159,7 +159,7 @@ const coatWeights = (x: number, y: number, z: number): W => {
   const arms = armWeights(x, y, z);
   const body = (1 - arms.k) * (1 - nk);
   const ax = Math.abs(x), clav = smooth(0.045, 0.13, ax) * smooth(0.95, 1.05, y) * 0.8;
-  const skirt = smooth(0.715, 0.5, y) ** 1.15;
+  const skirt = smooth(0.725, 0.575, y);
   for (const [b, w] of spineWeights(y)) {
     if (b === 'chest') out.push([b, w * body * (1 - clav)], [x < 0 ? 'clavL' : 'clavR', w * body * clav]);
     else if (b === 'pelvis') {
@@ -203,12 +203,12 @@ const leg: Sdf = (x, y, z) => {
 };
 const shorts: Sdf = (x, y, z) => {
   const ax = Math.abs(x);
-  let r = cone(ax, y, z, [HIP[0] - 0.012, 0.66, 0], [K[0], 0.42, -0.002], 0.082, 0.077);
+  let r = cone(ax, y, z, [HIP[0] - 0.012, 0.66, 0], [K[0], 0.44, -0.002], 0.076, 0.066);
   r -= 0.0035 * Math.sin(y * 90 + 14 * z) * smooth(0.48, 0.55, y);
   // Rolled cuff.
-  r = smin(r, Math.max(Math.hypot(ax - K[0], z + 0.002) - 0.086, Math.abs(y - 0.437) - 0.017) - 0.004, 0.008);
-  let d = smax(r, 0.418 - y, 0.008);
-  d = Math.max(d, -Math.max(Math.hypot(ax - K[0], z) - 0.064, y - 0.47));
+  r = smin(r, Math.max(Math.hypot(ax - K[0] + 0.002, z + 0.002) - 0.07, Math.abs(y - 0.466) - 0.015) - 0.004, 0.008);
+  let d = smax(r, 0.449 - y, 0.008);
+  d = Math.max(d, -Math.max(Math.hypot(ax - K[0], z) - 0.058, y - 0.49));
   return Math.max(d, y - 0.63);
 };
 const sock: Sdf = (x, y, z) => {
@@ -282,7 +282,9 @@ const hair: Sdf = (x, y, z) => {
   // Locks that fall across the forehead.
   d = smin(d, cone(x, y, z, [0.03, 1.425, -0.13], [-0.052, 1.378, -0.133], 0.02, 0.006), 0.012);
   d = smin(d, cone(x, y, z, [0.03, 1.425, -0.13], [0.075, 1.372, -0.118], 0.02, 0.006), 0.012);
-  return d;
+  // Nothing sticks through the hood.
+  const inside = Math.max(ellipsoid(x, y, z, [0, 1.342, -0.004], [0.144, 0.16, 0.15]), -0.05), front = Math.max(opening(x, y) + 0.012, z + 0.06);
+  return smax(d, Math.min(inside, front), 0.006);
 };
 const faceZ = (x: number, y: number) => { let z = -0.2; while (face(x, y, z) > 0 && z < 0) z += 0.0005; return z; };
 
@@ -305,7 +307,7 @@ const unsat = (p: V3): V3 => {
 const bag: Sdf = (x, y, z) => {
   const [a, b, c] = sat(x, y, z);
   const bulge = 0.012 * (1 - clamp((a / 0.15) ** 2)) * (1 - clamp((b / 0.11) ** 2));
-  let d = rbox(a, b, c, [0.142, 0.102, 0.04 + bulge], 0.022);
+  let d = rbox(a, b, c, [0.138, 0.098, 0.038 + bulge], 0.022);
   d -= 0.004 * smooth(0.0045, 0.002, Math.abs(Math.abs(c) - 0.03)) * smooth(0, 0.02, Math.abs(a) - 0.11);
   return d;
 };
@@ -333,10 +335,15 @@ const buckles: Sdf = (x, y, z) => {
 /** The strap runs from the right shoulder, over the chest, to the left hip. */
 const strapN = unit([0.36, -0.28, 0]);
 const body: Sdf = (x, y, z) => { const ax = Math.abs(x); return smin(smin(torsoRaw(x, y, z), sleeve(ax, y, z), 0.055), cone(x, y, z, [0, 1.24, 0.03], [0, 1.1, 0.015], 0.13, 0.118), 0.03); };
+const bg: V3 = [0, 0, 0];
 const belt: Sdf = (x, y, z) => {
-  const across = (x - 0.095) * strapN[0] + (y - 1.09) * strapN[1];
-  const d = Math.max(Math.abs(across) - 0.0195, Math.abs(body(x, y, z) - 0.0105) - 0.0045);
-  return Math.max(d, Math.hypot(x, z) - 0.22, 0.7 - y, arm(Math.abs(x), y, z)[0] - 0.05 > 0 && Math.abs(x) > 0.2 ? 1 : -1);
+  const off = body(x, y, z);
+  if (Math.abs(off) > 0.05) return Math.abs(off) - 0.02;
+  // Measured along the cloth, so the strap keeps its width where it runs round the side.
+  grad(body, x, y, z, 0.004, bg);
+  const slant = Math.sqrt(Math.max(0.12, 1 - dot(bg, strapN) ** 2));
+  const across = ((x - 0.095) * strapN[0] + (y - 1.09) * strapN[1]) / slant;
+  return Math.max(smax(Math.abs(across) - 0.0185, Math.abs(off - 0.0115) - 0.0065, 0.006), Math.hypot(x, z) - 0.24, 0.68 - y, Math.abs(x) > 0.2 ? 0.02 : -1);
 };
 const T0 = unsat([0.075, 0.0, 0.0]), T1: V3 = [0.206, 1.262, 0.168];
 const tubeDir = unit(sub(T1, T0));
@@ -409,14 +416,14 @@ const layers: Layer[] = [
     paint: () => ({ c: C.strap, rough: 0.55, kind: 'leather' }), weights: bagW },
   { name: 'buckles', sdf: buckles, lo: [-0.12, 0.76, 0.2], hi: [0.14, 0.87, 0.3], cell: 0.004, tris: 160, noShade: true,
     paint: () => ({ c: C.brass, rough: 0.3, kind: 'metal' }), weights: bagW },
-  { name: 'belt', sdf: belt, lo: [-0.26, 0.7, -0.22], hi: [0.24, 1.2, 0.24], cell: 0.006, tris: 330, noShade: true,
+  { name: 'belt', sdf: belt, lo: [-0.26, 0.64, -0.24], hi: [0.24, 1.2, 0.26], cell: 0.0052, tris: 330, noShade: true,
     paint: () => ({ c: C.strap, rough: 0.55, kind: 'leather' }), weights: (x, y, z) => coatWeights(x, y, z).filter(([b]) => !b.startsWith('hem')) },
   { name: 'tube', sdf: tube, lo: [0, 0.82, 0.1], hi: [0.3, 1.33, 0.27], cell: 0.0055, tris: 300,
     paint: (x, y, z) => { const q = sub([x, y, z], T0), t = dot(q, tubeDir), r = Math.hypot(q[0] - tubeDir[0] * t, q[1] - tubeDir[1] * t, q[2] - tubeDir[2] * t); return { c: t > LENT - 0.021 && r < 0.03 && r > 0.0145 && t < LENT - 0.004 ? 0x8a7650 : C.paper, rough: 0.8, kind: 'paper' }; }, weights: bagW },
   { name: 'ribbon', sdf: ribbon, lo: [0, 1.0, 0.1], hi: [0.3, 1.33, 0.27], cell: 0.005, tris: 110, noShade: true,
     paint: () => ({ c: C.ribbon, rough: 0.7, kind: 'cotton' }), weights: bagW },
   { name: 'wrap', sdf: wrap, lo: [-0.21, 1.04, -0.21], hi: [0.21, 1.26, 0.22], cell: 0.0072, tris: 720,
-    paint: (x, y, z) => ({ c: C.scarf, rough: 0.95, kind: 'knit', aux: ((angle(x, z) / (Math.PI * 2) + 1) % 1) * 0.998 }),
+    paint: (x, y, z) => ({ c: C.scarf, rough: 0.95, kind: 'knit', aux: 0.01 + (Math.abs(angle(x, z)) / Math.PI) * 0.98 }),
     weights: (_x, y) => { const n = smooth(1.08, 1.2, y); return [['chest', 0.75 * (1 - n)], ['neck', 1 - 0.75 * (1 - n) - 0.35 * n], ['head', 0.35 * n]]; } },
 ];
 

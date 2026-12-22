@@ -112,6 +112,19 @@ class Net implements NetView {
     this.stop();
   }
 
+  forgetRoom(room: string): void {
+    if (room === this.room) { this.leave(); return; }
+    const token = this.who.known(room);
+    if (!token) return;
+    this.who.forget(room, token);
+    forget(this.url ?? defaultUrl(), room, token);
+  }
+  newRun(): void {
+    if (this.finish === null) return;
+    this.finish = null; this.saving = true;
+    this.tell({ t: 'again' });
+  }
+
   /** Ends the session on this side without telling the server. */
   private stop(): void {
     this.hangUp();
@@ -261,7 +274,8 @@ class Net implements NetView {
 
   private put(info: PeerInfo): void {
     const old = this.peers.get(info.id);
-    if (old) this.byNumber.delete(old.info.n);
+    // After a server restart the old number may already belong to someone else.
+    if (old && this.byNumber.get(old.info.n) === old) this.byNumber.delete(old.info.n);
     const p: Peer = { info, track: old?.track ?? new Track(), ghostSince: 0 };
     this.peers.set(info.id, p); this.byNumber.set(info.n, p);
   }

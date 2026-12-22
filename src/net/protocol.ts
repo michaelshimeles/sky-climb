@@ -28,6 +28,8 @@ export type ClientMessage =
   | { t: 'join'; room?: string; token: string; tab: string; name: string; coat: number; recover?: boolean; clock?: number }
   | { t: 'leave' }
   | { t: 'finished'; seconds: number }
+  /** Climbing again after having finished. */
+  | { t: 'again' }
   /** Leaves without joining, for a player who quit while the connection was down. */
   | { t: 'forget'; room: string; token: string };
 export type ErrorCode = 'full' | 'busy' | 'bad' | 'limit';

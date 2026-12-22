@@ -232,6 +232,7 @@ export class Bot {
         if (wait > 0) {
           this.phys.setTime(at, idle, 14);
           for (let k = 0; k < WAIT; k++) { at += TICK; this.phys.setTime(at, idle, 14); this.ctrl.step(idle, { ...NONE, yaw: Math.atan2(-(there[0] - idle.x), -(there[2] - idle.z)) }); }
+          if (idle.mode === 'air' && idle.airTime < 0.3) continue;
           if (idle.mode !== 'ground') break;
           // Skip moments when the target will be out of reach by the time we land.
           const p = this.nodeAt(next, at + 0.85);
@@ -295,7 +296,11 @@ export class Bot {
       if (s.mode !== 'ground') return { ...NONE };
       if (this.retries++ > 3) { this.fail(s, 'gave up'); return { ...NONE }; }
       this.run = this.solve(s, t);
-      if (!this.run) { this.fail(s, 'no plan works'); return { ...NONE }; }
+      if (!this.run) {
+        // On a moving piece the world looks different a moment later.
+        if (s.mover >= 0 && this.retries <= 3) return { ...NONE };
+        this.fail(s, 'no plan works'); return { ...NONE };
+      }
     }
     return this.policy(this.run, s, t);
   }

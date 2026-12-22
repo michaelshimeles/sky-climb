@@ -127,6 +127,11 @@ describe('ledges', () => {
     g.run(s, IDLE, 60);
     expect(s.y).toBeCloseTo(2.2, 1);
   });
+  it.each([0.05, 0.3])('cannot reach a ledge through a %sm wall', (thick) => {
+    const g = gym((b) => { floor(b); b.box([0, 3, -2], [8, 6, thick], 'concrete'); b.box([0, 0.6, -3.2], [8, 1.2, 2], 'planks'); });
+    const s = g.spawn([0, 0.1, 0]); g.run(s, (_, k) => ({ ...FWD, sprint: true, jump: k % 40 > 30 }), 600);
+    expect(s.z).toBeGreaterThan(-2);
+  });
   it('needs a jump to cross a gap to a higher ledge', () => {
     const cross = (jump: boolean) => {
       const g = gym((b) => { b.slab([0, 0, 0], [3, 1, 8], 'concrete'); b.slab([0, 1, -8], [3, 0.4, 4], 'concrete'); });

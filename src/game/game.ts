@@ -15,7 +15,7 @@ import { buildWorld, sectionAt } from '../world/index.ts';
 import type { AtmosphereView, AudioView, CharacterView, NetView, RemotePlayer, Settings, UiActions, UiView } from './contracts.ts';
 import { EndingFlight } from './ending.ts';
 import { Input } from './input.ts';
-import { clearRun, loadRun, parseRun, saveRun, type RunSave } from './save.ts';
+import { clearRun, keepAlive, loadRun, parseRun, saveRun, takeRun, type RunSave } from './save.ts';
 
 export interface GameOptions { only?: string[]; dev: boolean }
 
@@ -53,6 +53,7 @@ export class Game {
   /** The flight home after the finish, once it has begun. */
   flight: EndingFlight | null = null;
   private flightDelay = 0;
+  private resting = false;
 
   private seconds = 0;
   private best = 0;
@@ -94,6 +95,7 @@ export class Game {
     const g = new THREE.CircleGeometry(0.34, 24).rotateX(-Math.PI / 2);
     this.shadow = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.shadow.renderOrder = 2;
+    keepAlive();
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.store(true); });
     window.addEventListener('pagehide', () => this.store(true));
@@ -140,24 +142,33 @@ export class Game {
 
   private actions(): UiActions {
     return {
-      solo: () => { const r = loadRun(); this.begin(r && !r.room ? r : null); },
-      createRoom: async () => { const j = await this.net.create(this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume, !!j.secondTab); return j.room; },
+      // Leaving first also calls off a join that is still waiting for its answer.
+      solo: () => { this.net.leave(); this.begin(loadRun()?.room ? null : takeRun()); },
+      carryOnAlone: () => { this.net.leave(); const r = takeRun(); if (r?.room) this.net.forgetRoom(r.room); this.begin(r && { ...r, room: null }); },
+      createRoom: async () => { this.endKeptRun(); const j = await this.net.create(this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume, false, true); return j.room; },
       joinRoom: async (code) => { const j = await this.net.join(code, this.ui.settings.name || 'Climber', this.ui.settings.coat); this.enterRoom(j.room, j.resume, !!j.secondTab); },
       pause: () => this.pause(),
       resume: () => { this.paused = false; this.ui.hidePause(); this.input.enabled = true; this.input.lock(); this.audio.pause(false); },
-      quit: () => { this.net.leave(); clearRun(); this.playing = false; this.paused = false; history.replaceState(null, '', '/'); this.input.enabled = false; this.ui.hidePause(); this.reset(); this.menu(null); },
+      quit: () => { this.endKeptRun(); this.net.leave(); clearRun(); this.playing = false; this.paused = false; history.replaceState(null, '', '/'); this.input.enabled = false; this.ui.hidePause(); this.reset(); this.menu(null); },
       restart: () => { this.reset(); this.paused = false; this.ui.hidePause(); this.input.enabled = true; this.input.lock(); this.audio.pause(false); },
       settings: (s) => this.applySettings(s),
       sound: (s) => this.audio.ui(s),
     };
   }
 
-  private enterRoom(room: string, resume: string | null, secondTab: boolean) {
+  /** A run being given up may also be kept by a room this page is not in, for example after a refresh. */
+  private endKeptRun() {
+    const kept = this.playing ? null : loadRun()?.room;
+    if (kept && kept !== this.net.room) this.net.forgetRoom(kept);
+  }
+
+  private enterRoom(room: string, resume: string | null, secondTab: boolean, carry = false) {
     history.replaceState(null, '', `/r/${room}`);
-    const local = loadRun();
+    const local = secondTab ? null : loadRun();
     // Whichever copy of the run is newer wins: this browser may have climbed on while the connection was down.
     const remote = parseRun(resume);
-    const mine = !secondTab && local && local.room === room ? local : null;
+    // Someone who opens a room in the middle of a climb brings the climb along.
+    const mine = local && (local.room === room || carry) ? takeRun() : null;
     this.begin(mine && (!remote || mine.savedAt > remote.savedAt) ? mine : remote);
   }
 
@@ -172,15 +183,21 @@ export class Game {
     this.resize();
   }
 
+  /** Counters of a climb that starts now. */
+  private newRun() {
+    this.seconds = this.best = this.falls = this.lost = this.jumps = this.idle = 0;
+    this.finished = false;
+    this.section = ''; this.sections.clear(); this.heard.clear();
+    this.net.newRun();
+  }
+
   private reset() {
     this.state = newPlayer(this.def.spawn.p, this.def.spawn.yaw);
     this.prev = this.state;
-    this.seconds = this.best = this.falls = this.lost = this.jumps = this.idle = 0;
-    this.finished = false;
+    this.newRun();
     this.flightDelay = 0;
     this.view.hidden.clear();
     if (this.flight) { this.scene.remove(this.flight.group); this.flight.dispose(); this.flight = null; }
-    this.section = ''; this.sections.clear(); this.heard.clear();
     this.input.yaw = this.def.spawn.yaw; this.input.pitch = -0.12;
   }
 
@@ -196,7 +213,7 @@ export class Game {
       if (this.net.worldTime() === null) this.worldTime = save.worldTime;
     }
     this.syncClock(this.net.worldTime() ?? this.worldTime);
-    if (save && this.state.mover >= 0) this.reattach();
+    if (save) this.reattach();
     this.camY = this.state.y;
     this.playing = true; this.paused = false;
     this.ui.hideMenu();
@@ -209,12 +226,15 @@ export class Game {
 
   /** A saved player on a moving piece returns to the same spot on that piece, wherever it is now. */
   private reattach() {
-    const m = this.phys.movers[this.state.mover];
-    const l = (this.state as PlayerState & { onMover?: V3 }).onMover;
-    if (!m || !l) { this.state.mover = -1; this.state.mode = 'air'; return; }
-    const p = toWorld(m, l);
-    this.state.x = p[0]; this.state.y = p[1] + 0.03; this.state.z = p[2];
-    this.state.mode = 'air'; this.state.mover = -1;
+    const s = this.state as RunSave['state'], id = s.moverId;
+    if (s.mover < 0 && !id) return;
+    const i = id ? this.phys.moverIndex.get(id) : undefined, l = s.onMover;
+    if (i === undefined || !l) { s.mover = -1; s.mode = 'air'; return; }
+    const p = toWorld(this.phys.movers[i]!, l);
+    s.x = p[0]; s.y = p[1]; s.z = p[2];
+    // Hands keep their hold: the ledge is stored in the piece's own space.
+    if (s.mode === 'hang' || s.mode === 'climb') { s.mover = i; return; }
+    s.y += 0.03; s.mode = 'air'; s.mover = -1;
   }
 
   private syncClock(t: number) { this.worldTime = t; this.phys.setTime(t - TICK); this.phys.setTime(t); }
@@ -229,9 +249,8 @@ export class Game {
   }
 
   private snapshot(): RunSave {
-    const s = this.state as PlayerState & { onMover?: V3 };
-    const state = { ...s };
-    if (s.mover >= 0) state.onMover = toLocal(this.phys.movers[s.mover]!, s.x, s.y, s.z);
+    const s = this.state, m = s.mover >= 0 ? this.phys.movers[s.mover]! : null;
+    const state: RunSave['state'] = { ...s, moverId: m ? m.def.id : null, onMover: m ? toLocal(m, s.x, s.y, s.z) : undefined };
     return { state, worldTime: this.worldTime, seconds: this.seconds, best: this.best, falls: this.falls, lost: this.lost, jumps: this.jumps, heard: [...this.heard], room: this.net.room, savedAt: Date.now() };
   }
   private store(now = false) {
@@ -272,7 +291,8 @@ export class Game {
 
   private afterTick(active: boolean) {
     const s = this.state;
-    if (!this.finished) this.seconds += TICK;
+    if (active) this.resting = false;
+    if (!this.finished && !this.resting) this.seconds += TICK;
     this.idle = active || s.mode !== 'ground' ? 0 : this.idle + TICK;
     if (this.idle > 0 && Math.floor(this.idle) !== Math.floor(this.idle - TICK) && Math.floor(this.idle) % 45 === 0) this.audio.narrate({ t: 'idle', seconds: this.idle, height: s.y });
     for (const e of this.ctrl.events) {
@@ -399,6 +419,8 @@ export class Game {
       this.scene.remove(f.group); f.dispose(); this.flight = null;
       this.state = newPlayer([s.x, s.y + 0.05, s.z], s.yaw); this.prev = this.state; this.camY = s.y;
       this.input.yaw = s.yaw; this.input.pitch = -0.05;
+      // Back on the ground, so whatever comes next is a new climb. Its clock waits for the first step.
+      this.newRun(); this.resting = true;
     }
   }
 
@@ -473,7 +495,7 @@ export class Game {
     for (const r of list) {
       let f = this.friends.get(r.id);
       if (!f || f.name !== r.name || f.coat !== r.coat) {
-        if (f) { this.scene.remove(f.view.object, f.tag); f.view.dispose(); }
+        if (f) { this.scene.remove(f.view.object, f.tag); f.view.dispose(); f.tag.material.map?.dispose(); f.tag.material.dispose(); }
         f = { view: createCharacter(r.coat), tag: nameTag(r.name), name: r.name, coat: r.coat };
         this.scene.add(f.view.object, f.tag);
         this.friends.set(r.id, f);

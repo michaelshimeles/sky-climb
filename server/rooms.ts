@@ -161,6 +161,13 @@ export class Rooms {
         c.room!.tell({ t: 'finished', n: p.n, seconds: s }, p);
         return;
       }
+      case 'again': {
+        const p = c.player;
+        if (!p || p.finished === null) return;
+        p.finished = null;
+        c.room!.tell({ t: 'peer', peer: peer(p), how: 'quiet' }, p);
+        return;
+      }
       case 'forget': {
         const room = this.rooms.get(String(m.room)), p = room?.players.get(String(m.token));
         if (room && p) { if (p.conn) this.detach(p.conn); this.remove(room, p, 'left'); }
@@ -181,7 +188,8 @@ export class Rooms {
       let code = m.room ?? newCode();
       while (m.room === undefined && this.rooms.has(code)) code = newCode();
       const now = clockNow();
-      room = new Room(code, (clock ?? 0) - now, clock === null ? -Infinity : now);
+      // A room asked for by name may be one this server lost in a restart, even when the first to ask knows nothing of its clock.
+      room = new Room(code, (clock ?? 0) - now, m.room === undefined ? -Infinity : now);
       this.rooms.set(code, room);
     }
 

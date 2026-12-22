@@ -35,6 +35,11 @@ export class Identity {
     const token = tab && TOKEN.test(tab) ? tab : (e?.token ?? newToken());
     return { token, clock: e && Number.isFinite(e.epoch) ? Math.max(0, (Date.now() - e.epoch) / 1000) : null };
   }
+  /** The token this browser holds for a room, or null if it was never there. */
+  known(room: string): string | null {
+    try { const t = this.session?.getItem(TAB + room); if (t && TOKEN.test(t)) return t; } catch { /* blocked */ }
+    return this.all()[room]?.token ?? null;
+  }
   /** Called on joining and every few seconds after. `mine` is false for a second tab, which must not take over the first one's place. */
   remember(room: string, token: string, clock: number, mine: boolean): void {
     try { this.session?.setItem(TAB + room, token); } catch { /* blocked */ }

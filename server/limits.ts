@@ -24,8 +24,15 @@ const PRIVATE = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|10
  * Who is calling. A forwarding header is believed only when the connection itself comes from a private address, which is where a proxy sits;
  * the entry nearest to us that is not private is the caller. Returns null for this machine itself, which has no limits.
  */
-export function callerOf(req: IncomingMessage): string | null {
+export function callerOf(req: IncomingMessage, trust = process.env.TRUST_PROXY ?? ''): string | null {
   const direct = plain(req.socket.remoteAddress ?? '');
+  // TRUST_PROXY names the header that carries the caller, or counts the proxies in front of this server.
+  if (/^\d+$/.test(trust)) {
+    const chain = [...String(req.headers['x-forwarded-for'] ?? '').split(',').map(plain).filter(Boolean), direct];
+    const who = chain[Math.max(0, chain.length - 1 - Number(trust))]!;
+    return LOCAL.test(who) ? null : who.slice(0, 64);
+  }
+  if (trust) { const v = req.headers[trust.toLowerCase()]; if (v) return plain(String(v)).slice(0, 64); }
   if (PRIVATE.test(direct)) {
     const hops = String(req.headers['x-forwarded-for'] ?? '').split(',').map(plain).filter(Boolean);
     const outer = hops.reverse().find((h) => !PRIVATE.test(h)) ?? hops.at(-1);

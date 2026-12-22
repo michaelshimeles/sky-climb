@@ -1,7 +1,7 @@
 // Menus, HUD and messages. The game calls the UiView methods; everything the player chooses goes back through UiActions.
 import './ui.css';
 import { COATS, DEFAULT_SETTINGS, type Settings, type UiActions, type UiView } from '../game/contracts.ts';
-import { loadRun, loadSettings, saveRun, saveSettings } from '../game/save.ts';
+import { loadRun, loadSettings, saveSettings } from '../game/save.ts';
 import { BOW, KITE, TOWN } from './art.ts';
 import { cleanName, clock, drawing, h, metres, say } from './dom.ts';
 import { Hud } from './hud.ts';
@@ -78,7 +78,7 @@ export function createUi(root: HTMLElement, act: UiActions): UiView {
     quit: () => act.quit(),
     restart: () => { endOver(); act.restart(); },
     carryOn: () => { const room = c.run?.room; if (room) c.join(room); else act.solo(); },
-    carryOnAlone: () => { const r = loadRun(); if (r) saveRun({ ...r, room: null }); act.solo(); },
+    carryOnAlone: () => act.carryOnAlone(),
     // quit() opens the menu again behind our back, and solo() closes it in the same moment.
     startOver: () => { act.quit(); act.solo(); },
     makeRoom: () => void wait('Making a room', async () => {
@@ -99,12 +99,14 @@ export function createUi(root: HTMLElement, act: UiActions): UiView {
     const old = was?.textContent ?? '';
     if (was) was.textContent = label;
     sheet.classList.add('busy');
+    // One thing at a time: a second choice made while waiting would be overruled when the answer comes.
+    holder.inert = true;
     fault('');
     const slow = window.setTimeout(() => fault('Still trying. If nothing happens, refresh the page. Your name is saved.'), 9000);
     try { await job(); } catch (e) {
       if (was) was.textContent = old;
       if (at === from) { c.problem = plain(e); open(from!, true); } else view.toast(plain(e));
-    } finally { clearTimeout(slow); busy = false; sheet.classList.remove('busy'); if (was?.isConnected && was.textContent === label) was.textContent = old; }
+    } finally { clearTimeout(slow); busy = false; holder.inert = false; sheet.classList.remove('busy'); if (was?.isConnected && was.textContent === label) was.textContent = old; }
   }
   function fault(text: string): void {
     c.problem = text;

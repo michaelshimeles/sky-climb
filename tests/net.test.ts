@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { startApp, type App, type AppOptions } from '../server/app.ts';
 import { newCode } from '../server/codes.ts';
+import { callerOf } from '../server/limits.ts';
 import type { NetView, RemotePlayer } from '../src/game/contracts.ts';
 import { RoomClock } from '../src/net/clock.ts';
 import type { Store } from '../src/net/identity.ts';
@@ -486,5 +487,69 @@ describe('the server', () => {
     for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/..%2fsecret.txt', '/assets/../../secret.txt', '/assets/..%5c..%5csecret.txt', '//etc/passwd', '/%00', '/%', '/assets', '/assets/', '/.env', '/r/../../secret.txt']) {
       const r = await get(p); expect(r, p).toMatch(/^HTTP\/1\.1 40[04]/); expect(r).not.toMatch(/\r\n\r\n.*secret|root:/s);
     }
+  });
+});
+
+describe('rules about keeping and ending a climb', () => {
+  const near = (y: number) => (): { pose: CharacterPose } => ({ pose: pose([0, y, 0]) });
+
+  it('shows friends moving after a restart, whatever order they come back in', async () => {
+    for (let round = 0; round < 4; round++) {
+      const first = await startApp({ port: 0, dist: join(dist0, 'dist') }), port = first.port, url = `ws://localhost:${port}/ws`;
+      const ps = Array.from({ length: 4 }, () => player(url));
+      const code = (await ps[0]!.net.create('P0', 0)).room;
+      for (let i = 1; i < 4; i++) await ps[i]!.net.join(code, `P${i}`, i);
+      const loops = ps.map((p, i) => run(p.net, () => ({ pose: pose([i, wall() % 1000, 0]) })));
+      await until('everyone sees everyone', () => loops.every((l) => l.last().length === 3));
+      await first.close();
+      const second = await startApp({ port, dist: join(dist0, 'dist') });
+      await until('all back', () => ps.every((p) => p.net.status === 'online') && loops.every((l) => l.last().filter((r) => r.online).length === 3), 15000);
+      await wait(400);
+      const a = loops.map((l) => l.last().map((r) => r.pose.p[1])); await wait(500); const b = loops.map((l) => l.last().map((r) => r.pose.p[1]));
+      a.forEach((row, i) => row.forEach((y, k) => expect(Math.abs(b[i]![k]! - y), `round ${round}: P${i} sees friend ${k} standing still`).toBeGreaterThan(0.1)));
+      loops.forEach((l) => l.stop()); ps.forEach((p) => p.net.leave()); await second.close();
+    }
+  }, 90_000);
+
+  it('forgets a kept climb that was given up from outside the room', async () => {
+    const app = await serve(), a = player(app.url), code = (await a.net.create('Ana', 0)).room;
+    const l = run(a.net, near(500), () => '{"y":500}'); await wait(1300); l.stop();
+    // A refresh: same storage, new page, not in any room yet.
+    const fresh = player(app.url, a.local, a.session);
+    (a.net as unknown as { stop(): void }).stop();
+    fresh.net.forgetRoom(code); await wait(400);
+    expect((await fresh.net.join(code, 'Ana', 0)).resume).toBeNull();
+  });
+
+  it('takes the finished mark away when someone climbs again', async () => {
+    const app = await serve(), a = player(app.url), b = player(app.url), code = (await a.net.create('Ana', 0)).room; await b.net.join(code, 'Ben', 1);
+    const la = run(a.net, near(5)), lb = run(b.net, near(5));
+    await until('seen', () => lb.last().length === 1);
+    a.net.sendFinished(900); await until('finished', () => lb.last()[0]!.finished);
+    a.net.newRun(); await until('climbing again', () => !lb.last()[0]!.finished);
+    const c = player(app.url); await c.net.join(code, 'Cat', 2); const lc = run(c.net, near(1)); await until('newcomer sees both', () => lc.last().length === 2);
+    expect(lc.last().every((r) => !r.finished)).toBe(true); la.stop(); lb.stop(); lc.stop();
+  });
+
+  it('keeps the old clock when a newcomer is first in after a restart', async () => {
+    const first = await startApp({ port: 0, dist: join(dist0, 'dist') }), port = first.port, url = `ws://localhost:${port}/ws`, a = player(url), code = (await a.net.create('Ana', 0)).room;
+    // Pretend the room has been open for an hour.
+    (a.net as unknown as { clock: RoomClock }).clock.setBase(3600); (a.net as unknown as { clock: RoomClock }).clock.settle();
+    expect(a.net.worldTime()!).toBeGreaterThan(3000);
+    await first.close();
+    const second = await startApp({ port, dist: join(dist0, 'dist') }); cleanup.push(() => second.close());
+    const n = player(url); await n.net.join(code, 'New', 1);
+    await until('Ana is back', () => a.net.status === 'online', 15000); await wait(700);
+    expect(Math.abs(a.net.worldTime()! - n.net.worldTime()!)).toBeLessThan(0.05);
+    expect(a.net.worldTime()!).toBeGreaterThan(3000);
+  }, 40_000);
+
+  it('finds the caller behind any number of proxies', () => {
+    const req = (peer: string, headers: Record<string, string>) => ({ socket: { remoteAddress: peer }, headers }) as unknown as Parameters<typeof callerOf>[0];
+    expect(callerOf(req('10.0.0.5', { 'x-forwarded-for': '203.0.113.9' }), '')).toBe('203.0.113.9');
+    expect(callerOf(req('10.0.0.5', { 'x-forwarded-for': '203.0.113.9, 34.1.2.3' }), '2')).toBe('203.0.113.9');
+    expect(callerOf(req('10.0.0.5', { 'x-forwarded-for': '6.6.6.6, 203.0.113.9, 34.1.2.3' }), '2')).toBe('203.0.113.9');
+    expect(callerOf(req('172.70.1.1', { 'cf-connecting-ip': '203.0.113.9' }), 'cf-connecting-ip')).toBe('203.0.113.9');
+    expect(callerOf(req('198.51.100.4', { 'x-forwarded-for': '203.0.113.9' }), '')).toBe('198.51.100.4');
   });
 });

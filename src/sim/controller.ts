@@ -153,20 +153,31 @@ export class Controller {
     const up = 0.25;
     const hit = this.phys.world.castShape({ x: s.x, y: s.y + MOVE.radius + SKIN + up, z: s.z }, ROT, DOWN, this.foot, 0, reach + up, true,
       RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter);
-    if (!hit) return null;
+    if (!hit) return this.floorBelow(s, reach);
     // Take whichever sign of the normal faces the player.
     const sign = hit.normal1.y < 0 ? -1 : 1;
     const nx = hit.normal1.x * sign, ny = hit.normal1.y * sign, nz = hit.normal1.z * sign;
     if (ny < COS_SLOPE) {
       const l = Math.hypot(nx, nz) || 1, ex = -nx / l, ez = -nz / l; // from the player toward the edge
-      if (mx * ex + mz * ez < 0.1) return null;
+      if (mx * ex + mz * ez < 0.1) return this.floorBelow(s, reach);
       const cy = s.y + MOVE.radius + SKIN + up - hit.time_of_impact - ny * MOVE.radius;
       const d = l * MOVE.radius + 0.03;
       const top = this.phys.world.castRayAndGetNormal(new RAPIER.Ray({ x: s.x + ex * d, y: cy + 0.1, z: s.z + ez * d }, DOWN), 0.2, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter);
-      if (!top || top.timeOfImpact < 1e-3 || top.normal.y < COS_SLOPE) return null;
+      if (!top || top.timeOfImpact < 1e-3 || top.normal.y < COS_SLOPE) return this.floorBelow(s, reach);
     }
     const info = this.phys.info.get(hit.collider.handle);
     return { mover: info?.mover ?? -1, surface: info?.surface ?? 'stone', bounce: info?.bounce ?? 0, belt: info?.belt ?? null, gap: hit.time_of_impact - up };
+  }
+
+  /** The wide probe can catch on the side of something beside the feet. What lies straight below still counts as footing. */
+  private floorBelow(s: PlayerState, reach: number): ReturnType<Controller['ground']> {
+    const up = 0.3;
+    const hit = this.phys.world.castRayAndGetNormal(new RAPIER.Ray({ x: s.x, y: s.y + up, z: s.z }, DOWN), up + 0.4, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, this.filter);
+    if (!hit || hit.timeOfImpact < 1e-3 || hit.normal.y < COS_SLOPE) return null;
+    // On a slope the round bottom of the body rests a little uphill, which leaves room under its middle.
+    if (hit.timeOfImpact - up > reach + MOVE.radius * (1 / hit.normal.y - 1)) return null;
+    const info = this.phys.info.get(hit.collider.handle);
+    return { mover: info?.mover ?? -1, surface: info?.surface ?? 'stone', bounce: info?.bounce ?? 0, belt: info?.belt ?? null, gap: SKIN + 0.004 };
   }
 
   /** Finds a ledge ahead whose top lies between `minH` and `maxH` above the feet. */
@@ -194,6 +205,10 @@ export class Controller {
         const ty = y + 0.3 - g.timeOfImpact;
         const stand = this.free(tx, ty, tz, false);
         if (!stand && !this.free(tx, ty, tz, true)) continue;
+        // The way over the ledge has to be open too, or players would pull themselves through thin walls. A wall blocks knees and chest alike;
+        // a curved top behind the edge only the knees.
+        const ahead = { x: tx - s.x, y: 0, z: tz - s.z };
+        if ([0.35, stand ? 1.25 : 0.7].every((h) => w.castShape({ x: s.x, y: y + h, z: s.z }, ROT, ahead, this.slim, 0, 1, true, flags, undefined, undefined, undefined, this.filter))) continue;
         const face = w.castRay(new RAPIER.Ray({ x: s.x, y: y - 0.05, z: s.z }, { x: dx, y: 0, z: dz }), d + 0.05, true, flags, undefined, undefined, undefined, this.filter);
         const e = face ? Math.max(0.05, face.timeOfImpact) : d - 0.03;
         return { y, mover: info?.mover ?? -1, surface: info?.surface ?? 'stone', edge: [s.x + dx * e, y, s.z + dz * e], to: [tx, ty, tz], low: !stand };

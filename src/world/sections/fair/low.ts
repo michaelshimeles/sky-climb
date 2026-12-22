@@ -131,7 +131,7 @@ function striker(b: Builder): void {
     for (const s of [-1, 1]) bulbs(b, line([s * 0.72, 0.6, z - 0.14], [s * 0.72, H - 0.4, z - 0.14], 26), 0.06);
     // Score shelves climb round the mast.
     const shelf = (p: V3, size: V3, tint: number, note: string) => { b.slab(p, size, 'planks', { tint: 0xe9cdb4 }); b.slab([p[0], p[1] - size[1], p[2]], [size[0] + 0.08, 0.1, size[2] + 0.08], 'paint', { tint, solid: false }); b.way(p, { note, tol: 0.6 }); };
-    shelf([0, 6.25, z - 0.75], [1.7, 0.12, 1.05], TEAL, 'first shelf'); shelf([1.6, 8.2, z + 0.1], [1.6, 0.12, 1.5], PLUM, 'second shelf'); shelf([0, 10.15, z + 0.85], [1.6, 0.12, 1.15], TEAL, 'third shelf'); shelf([-1.75, 12.1, z + 0.1], [1.9, 0.12, 1.5], PLUM, 'fourth shelf');
+    shelf([0, 6.25, z - 0.75], [1.7, 0.12, 1.05], TEAL, 'first shelf'); shelf([1.6, 8.2, z - 0.25], [1.6, 0.12, 2.1], PLUM, 'second shelf'); shelf([0, 10.15, z + 0.85], [1.6, 0.12, 1.15], TEAL, 'third shelf'); shelf([-1.75, 12.1, z + 0.1], [1.9, 0.12, 1.5], PLUM, 'fourth shelf');
     b.slab([0, H + 0.1, z], [1.9, 0.14, 1.9], 'planks', { tint: 0xe9cdb4 }); b.slab([0, H - 0.04, z], [2.0, 0.14, 2.0], 'paint', { tint: GOLD, solid: false });
     bulbs(b, [-1, 1].flatMap((s) => [...line([-1, H - 0.1, z + s * 1.02], [1, H - 0.1, z + s * 1.02], 7), ...line([s * 1.02, H - 0.1, z - 1], [s * 1.02, H - 0.1, z + 1], 7)]), 0.06);
     b.way([0, H + 0.1, z], { note: 'striker, top', tol: 0.8 });

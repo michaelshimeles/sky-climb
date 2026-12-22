@@ -85,6 +85,10 @@ export interface NetView {
   join(room: string, name: string, coat: number): Promise<JoinResult>;
   /** Leaves on purpose. The server forgets this player's run. */
   leave(): void;
+  /** Ends a run that a room still keeps for this browser, without being in the room. */
+  forgetRoom(room: string): void;
+  /** Starts over inside the room: the player no longer counts as having reached the top. */
+  newRun(): void;
   /** Shared clock for moving pieces, in seconds. Null when not in a room. Keeps running through a dropped connection. */
   worldTime(): number | null;
   /** Call every frame; it limits its own rate. `mover` is what the player stands on or holds, so friends draw them glued to it. */
@@ -144,6 +148,8 @@ export interface HudFrame {
 export interface UiActions {
   /** Starts or resumes a solo climb. */
   solo(): void;
+  /** Takes a climb out of its room and carries on alone. The room forgets it. */
+  carryOnAlone(): void;
   createRoom(): Promise<string>;
   joinRoom(code: string): Promise<void>;
   resume(): void;

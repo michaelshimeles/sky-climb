@@ -29,6 +29,8 @@ docker run --rm -p 4321:4321 sky-climb
 
 One process serves the game and the multiplayer rooms, so one container on any host that supports WebSockets is enough.
 
+The server limits connections and new rooms per address. Behind a proxy it needs to know who is really calling. One proxy with a private address works without any setting. Otherwise set `TRUST_PROXY` to the number of proxies in front, or to the header that carries the caller, such as `cf-connecting-ip`.
+
 ## Controls
 
 | | Keyboard and mouse | Gamepad |
@@ -56,7 +58,7 @@ A browser tab can also disappear by accident, so a refresh, a crash or a lost co
 
 ## Friends
 
-Choose "Climb with friends" and send the link. Up to 16 people share a room. Nobody needs an account, and players pass through each other, so a friend cannot knock you off.
+Choose "Climb with friends" and send the link. A climb you started alone comes with you. Up to 16 people share a room. Nobody needs an account, and players pass through each other, so a friend cannot knock you off.
 
 Everyone sees moving platforms in the same place at the same moment. That is why slow motion works differently in a room: it slows you, while the platforms keep their pace. When you climb alone it slows everything.
 
@@ -74,7 +76,8 @@ npm run climb                       # the bot climbs all ten sections of the com
 npm run climb -- --full             # one unbroken climb from the ground to the ending
 npx tsx tools/falls.ts              # what a slip costs at each height, and whether anyone can get stuck
 node tools/browser-climb.mjs        # the bot plays in a browser through real key and mouse events
-node tools/two-clients.mjs          # two browsers in one room (needs the server on port 4321)
+node tools/player-check.mjs         # menus, controls, pause, refresh and quit, with trusted key and mouse input
+node tools/two-clients.mjs          # two browsers in one room (needs both development servers)
 node tools/perf.mjs --url=...       # frame rate, on a machine with a GPU
 ```
 

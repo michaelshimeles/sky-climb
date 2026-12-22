@@ -4,7 +4,7 @@ import os from 'node:os';
 import { chromium } from 'playwright';
 os.setPriority(10);
 const args = process.argv.slice(2), opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.split('=').slice(1).join('=') ?? d, url = opt('url', 'http://localhost:4321'), shots = opt('shots');
-const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] }); const kill = setTimeout(() => { console.log('gave up after 110 s'); process.exit(2); }, 110_000);
+const b = await chromium.launch({ env: { ...process.env, LP_NUM_THREADS: '4' }, args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist'] }); const kill = setTimeout(() => { console.log('gave up after 140 s'); process.exit(2); }, 140_000);
 const ctx = await b.newContext({ viewport: { width: 960, height: 540 } }), p = await ctx.newPage(); const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => void d.accept());
 let bad = 0, n = 0; const check = (name, ok, detail = '') => { if (!ok) bad++; console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? `: ${detail}` : ''}`); };
 const shot = async (name) => { if (shots) await p.screenshot({ path: `${shots}-${n++}-${name}.jpg`, type: 'jpeg', quality: 85 }); };
@@ -28,6 +28,10 @@ await p.evaluate(() => { const g = window.sky.game; window.rolled = false; const
 await ticks(50); await p.evaluate(() => { const r = window.sky.game.def.route.find((q) => !q.on && q.p[1] > 50); window.sky.put([r.p[0], r.p[1] + 0.05, r.p[2]]); }); await p.waitForTimeout(1600); const high = await state();
 await p.keyboard.press('KeyP'); await p.waitForTimeout(600); s = await state(); check('P pauses and frees the mouse', s.paused && !s.locked); await shot('pause');
 await click(/^resume|^carry on|back to/i); s = await state(); check('resume goes on', !s.paused && Math.abs(s.y - high.y) < 0.5, `${s.y.toFixed(1)} m`); await p.waitForTimeout(1200);
+// A second tab must not be offered this tab's climb.
+// Drawing two pages in software is slow, so the second one stops drawing once its menu is up.
+{ const q = await ctx.newPage(); await q.setViewportSize({ width: 320, height: 180 }); await q.goto(`${url}/?dev`); await q.waitForFunction(() => window.ready === true, null, { timeout: 60000 });
+  const words = await q.evaluate(() => { window.sky.game.renderer.setAnimationLoop(null); return document.body.innerText; }); check('a second tab is not offered the climb of the first', /climb alone/i.test(words) && !/carry on/i.test(words)); await q.close(); await p.bringToFront(); await p.waitForTimeout(400); }
 await load(); await shot('after-refresh'); await click(/carry on/i); await p.waitForTimeout(500); s = await state(); check('a refresh keeps the height', Math.abs(s.y - high.y) < 0.6, `${high.y.toFixed(2)} -> ${s.y.toFixed(2)} m`);
 await p.keyboard.press('KeyP'); await p.waitForTimeout(600); await click(/quit/i); await shot('quit-asks'); const words = await p.locator('body').innerText(); check('quitting says what is lost', /ground/i.test(words));
 await p.getByRole('button', { name: /quit|end/i }).last().click(); await p.waitForTimeout(900); await load(); check('after quitting there is nothing to carry on', !/carry on/i.test(await p.locator('body').innerText())); await click(/climb alone/i); await p.waitForTimeout(300); s = await state(); check('the next climb starts on the ground', s.y < 1, `${s.y.toFixed(2)} m`);

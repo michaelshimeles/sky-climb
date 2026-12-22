@@ -60,12 +60,15 @@ export function tabId(): string {
 }
 /** Keeps telling other tabs that this one is open. Call once per page. */
 export function keepAlive(): void {
-  const key = BEAT + tabId(), beat = () => write(key, { at: Date.now(), hidden: document.hidden } satisfies Beat);
+  const key = BEAT + tabId();
+  // A closing page still gets a visibility event after pagehide. It must not look alive again, or a refresh would take itself for a second tab.
+  let gone = false;
+  const beat = () => { if (!gone) write(key, { at: Date.now(), hidden: document.hidden } satisfies Beat); };
   beat();
   setInterval(beat, 2000);
   document.addEventListener('visibilitychange', beat);
-  window.addEventListener('pageshow', beat);
-  window.addEventListener('pagehide', () => { try { store()?.removeItem(key); } catch { /* nothing to remove */ } });
+  window.addEventListener('pageshow', () => { gone = false; beat(); });
+  window.addEventListener('pagehide', () => { gone = true; try { store()?.removeItem(key); } catch { /* nothing to remove */ } });
 }
 
 const runs = (): Runs => Object.fromEntries(Object.entries(read<Runs>(RUN) ?? {}).filter(([, r]) => validRun(r)));

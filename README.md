@@ -77,6 +77,7 @@ npm run climb -- --full             # one unbroken climb from the ground to the 
 npx tsx tools/falls.ts              # what a slip costs at each height, and whether anyone can get stuck
 node tools/browser-climb.mjs        # the bot plays in a browser through real key and mouse events
 node tools/player-check.mjs         # menus, controls, pause, refresh and quit, with trusted key and mouse input
+node tools/rules-check.mjs          # grip kept through a refresh, and a new climb after the ending
 node tools/two-clients.mjs          # two browsers in one room (needs both development servers)
 node tools/perf.mjs --url=...       # frame rate, on a machine with a GPU
 ```

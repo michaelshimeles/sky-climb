@@ -216,7 +216,7 @@ function building(b: Builder): void {
       g.box([0.1, by + 2.95, -0.6], [10.6, 4.5, 0.1], 'paint', { tint: 0xe9dcb8, chamfer: 0, solid: false });
       for (let i = 0; i < 6; i++) g.box([-4.3 + i * 1.77, by + 2.95, -0.545], [1.74, 4.46, 0.012], 'paper', { tint: [0xeadfbd, 0xe4d6b0, 0xefe5c8][i % 3]!, chamfer: 0, solid: false });
       for (const s of [-1, 1]) { g.box([0.1, by + 2.95 + s * 2.3, -0.55], [10.8, 0.14, 0.2], 'paint', { tint: C.sea, chamfer: 0, solid: false }); g.box([0.1 + s * 5.35, by + 2.95, -0.55], [0.14, 4.7, 0.2], 'paint', { tint: C.sea, chamfer: 0, solid: false }); }
-      text(g, 'LOST KITE', [-1.2, by + 4.05, -0.52], 1.25, 0x2c4a55, { far: true, depth: 0.03 });
+      text(g, 'LOST KITE', [-1.0, by + 4.05, -0.52], 1.08, 0x2c4a55, { far: true, depth: 0.03 });
       text(g, 'REWARD: SOUP', [-1.2, by + 2.15, -0.52], 0.72, 0xc07a18, { far: true, depth: 0.03 });
       // The kite, drawn by someone in a hurry.
       g.at([4.1, by + 3.2, -0.52], [0, 0, 18], () => { for (const [x, y, t] of [[-0.5, 0.5, C.marigold], [0.5, 0.5, 0x2c6f78], [-0.5, -0.5, 0x2c6f78], [0.5, -0.5, C.marigold]] as const) g.box([x, y, 0], [0.96, 0.96, 0.02], 'paper', { tint: t, chamfer: 0, solid: false }); });

@@ -96,8 +96,9 @@ export class EndingFlight {
     const out = new THREE.Vector3(this.pos.x, 0, this.pos.z).normalize();
     if (out.lengthSq() < 0.5) out.set(0, 0, 1);
     const near = ease((u - 0.86) / 0.12);
-    const want = this.pos.clone().addScaledVector(out, 9 - near * 4).addScaledVector(dir, -4.5).add(new THREE.Vector3(0, 3.2 - near * 1.2, 0));
-    const at = this.pos.clone().add(new THREE.Vector3(0, 2.2 - near, 0)).lerp(new THREE.Vector3(0, this.pos.y - 14, 0), 0.24 * ease((u - 0.08) / 0.1) * (1 - near));
+    const want = this.pos.clone().addScaledVector(out, 9.5 - near * 4.5).addScaledVector(dir, -6).add(new THREE.Vector3(0, 3.4 - near * 1.4, 0));
+    // The last card covers the bottom of the picture, so the player sits above the middle.
+    const at = this.pos.clone().add(new THREE.Vector3(0, 0.6 - near * 0.8, 0)).lerp(new THREE.Vector3(0, this.pos.y - 10, 0), 0.07 * ease((u - 0.08) / 0.1) * (1 - near));
     const c = 1 - Math.exp(-2.2 * dt);
     this.cam.lerp(want, c); this.look.lerp(at, 1 - Math.exp(-3.5 * dt));
     const landed = u > 0.997;

@@ -16,6 +16,8 @@ export class Input {
   onPause: () => void = () => {};
   private readonly keys = new Set<string>();
   private readonly buttons = new Set<number>();
+  /** Keys pressed since the last tick. A tap that starts and ends between two frames still counts. */
+  private readonly taps = new Set<string>();
   private pad: { x: number; z: number; jump: boolean; sprint: boolean; crouch: boolean; slow: boolean } | null = null;
 
   constructor(private readonly el: HTMLElement) {
@@ -24,6 +26,7 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'Tab', 'AltLeft'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
+      this.taps.add(e.code);
       if (e.code === 'KeyC') this.firstPerson = !this.firstPerson;
       if (e.code === 'Digit1') this.recentre = true;
       if (e.code === 'KeyP') this.onPause();
@@ -52,7 +55,7 @@ export class Input {
   locked(): boolean { return this.fakeLock || document.pointerLockElement === this.el; }
   lock(): void { if (!this.fakeLock) void Promise.resolve(this.el.requestPointerLock()).catch(() => {}); }
   unlock(): void { if (document.pointerLockElement) document.exitPointerLock(); }
-  clear(): void { this.keys.clear(); this.buttons.clear(); }
+  clear(): void { this.keys.clear(); this.taps.clear(); this.buttons.clear(); }
 
   private look(dx: number, dy: number) {
     this.yaw -= dx * this.sensitivity;
@@ -72,13 +75,13 @@ export class Input {
   /** Call once a frame, before the ticks of that frame. */
   frame(dt: number): void { this.pollPad(dt); }
 
-  /** The state the next tick should use. */
-  sample(): InputState {
-    const k = (...c: string[]) => (c.some((x) => this.keys.has(x)) ? 1 : 0);
+  /** The state the next tick should use. `peek` looks without using up taps. */
+  sample(peek = false): InputState {
+    const k = (...c: string[]) => (c.some((x) => this.keys.has(x) || this.taps.has(x)) ? 1 : 0);
     if (!this.enabled) return { x: 0, z: 0, yaw: this.yaw, jump: false, sprint: false, walk: false, crouch: false, slow: false };
     const p = this.pad;
     const kx = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), kz = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
-    return {
+    const out = {
       x: kx || (p?.x ?? 0), z: kz || (p?.z ?? 0), yaw: this.yaw,
       jump: !!k('Space') || !!p?.jump,
       sprint: !!k('ShiftLeft', 'ShiftRight') || !!p?.sprint,
@@ -86,5 +89,7 @@ export class Input {
       crouch: !!k('KeyQ', 'KeyX') || !!p?.crouch,
       slow: this.buttons.has(2) || !!k('KeyF') || !!p?.slow,
     };
+    if (!peek) this.taps.clear();
+    return out;
   }
 }

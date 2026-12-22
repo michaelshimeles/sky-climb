@@ -337,7 +337,7 @@ export class Game {
     // In a room the world cannot stop for one player's pause menu, but the player can.
     const run = this.playing && !(this.paused && this.net.worldTime() === null);
     if (run) {
-      const want = this.input.sample().slow ? 1 : 0;
+      const want = this.input.sample(true).slow ? 1 : 0;
       this.slow += (want - this.slow) * (1 - Math.exp(-real * 14));
       this.acc += real * lerp(1, MOVE.slowScale, this.slow);
       let n = 0;

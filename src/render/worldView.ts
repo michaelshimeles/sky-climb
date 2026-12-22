@@ -320,8 +320,8 @@ export class WorldView {
     for (let i = 0; i < this.glows.length; i++) {
       const l = this.glows[i]!;
       if (l.mover < 0) continue;
+      // Pieces out of sight count too: their lights would otherwise sit at the centre of the map.
       const g = this.movers[l.mover]!;
-      if (!g.visible) continue;
       l.at.set(...l.def.p).applyQuaternion(g.quaternion).add(g.position);
       a.setXYZ(i, l.at.x, l.at.y, l.at.z);
       changed = true;

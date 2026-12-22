@@ -19,7 +19,7 @@ function readSettings(): Settings {
   if (!COATS[s.coat]) s.coat = d.coat;
   s.name = typeof s.name === 'string' ? cleanName(s.name) : '';
   // Friends who never open the picker should still not all turn up in mustard.
-  if (fresh) s.coat = Math.floor(Math.random() * COATS.length);
+  if (fresh) { s.coat = Math.floor(Math.random() * COATS.length); saveSettings(s); }
   return s;
 }
 

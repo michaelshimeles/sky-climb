@@ -12,7 +12,7 @@ export class Autopilot {
 
   constructor(private readonly game: Game, from = 0) {
     this.bot = new Bot(game.def, game.phys, game.ctrl, from);
-    this.bot.solveBudget = 40_000;
+    this.bot.solveBudget = 150_000;
     game.beforeTick = () => this.tick();
   }
   stop(): void { this.game.beforeTick = null; this.press({ x: 0, z: 0, yaw: this.game.input.yaw, jump: false, sprint: false, walk: false, crouch: false, slow: false }); }

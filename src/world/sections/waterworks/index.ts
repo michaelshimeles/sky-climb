@@ -488,8 +488,8 @@ function lastPipes(b: Builder): void {
   post(b, [-19.7, 187.8, -4.5], 1.05, 4.4, { copper: true }); b.way([-19.7, 187.8, -4.5], { note: 'last pipe' });
   nut(b, [-22.9, 188.8, -9.0], 1.25, 0.8, 20); b.way([-22.9, 188.8, -9.0], { note: 'loose nut' });
   // Expansion vessel, the round one.
-  b.at([-26.0, 189.4, -13.3], 0, () => { b.ball([0, -1.5, 0], 1.55, 'paint', { tint: P.yellow, segs: 26, solid: false }); b.disc([0, 0, 0], 1.1, 0.16, 'brass', { tint: P.brass, segs: 26 }); b.collider({ t: 'cyl', r: 1.4, hh: 1.0 }, [0, -1.4, 0], 0, 'metal'); b.mesh(torus(1.56, 0.07, 30, 6), 'brass', new Matrix4().makeTranslation(0, -1.5, 0), { tint: P.brass }); b.rod([0, -3, 0], [0, -4.2, 0], 0.18, 'brass', { tint: P.brass, solid: false }); });
-  b.way([-26.0, 189.4, -13.3], { note: 'round vessel' });
+  b.at([-24.6, 189.35, -12.1], 0, () => { b.ball([0, -1.5, 0], 1.55, 'paint', { tint: P.yellow, segs: 26, solid: false }); b.disc([0, 0, 0], 1.1, 0.16, 'brass', { tint: P.brass, segs: 26 }); b.collider({ t: 'cyl', r: 1.4, hh: 1.0 }, [0, -1.4, 0], 0, 'metal'); b.mesh(torus(1.56, 0.07, 30, 6), 'brass', new Matrix4().makeTranslation(0, -1.5, 0), { tint: P.brass }); b.rod([0, -3, 0], [0, -4.2, 0], 0.18, 'brass', { tint: P.brass, solid: false }); });
+  b.way([-24.6, 189.35, -12.1], { note: 'round vessel' });
   exit(b);
 }
 
